@@ -1,0 +1,14 @@
+html, body { margin:0; height:100%; overflow:hidden; background:#000; color:#fff; touch-action:none; user-select:none; -webkit-user-select:none; font:13px/1.4 ui-monospace, Consolas, monospace }
+body { display:flex; align-items:center; justify-content:center }
+/* La imagen pequeña se estira a 4:3, como una SNES en un televisor */
+#screen { width:min(100vw, 133.333vh); aspect-ratio:4/3; image-rendering:pixelated }
+#jump, #stick, #rotate { display:none }
+#stick { position:fixed; width:100px; height:100px; margin:-50px; border:2px solid #fff6; border-radius:50%; pointer-events:none }
+#stick i { position:absolute; left:28px; top:28px; width:40px; height:40px; border-radius:50%; background:#fff8 }
+@media (pointer: coarse) {
+  #jump { display:block; position:fixed; right:calc(20px + env(safe-area-inset-right)); bottom:24px; width:84px; height:84px; border-radius:50%; border:2px solid #fff6; background:#fff2; color:#fff; font:inherit; touch-action:none }
+  #stick:not([hidden]) { display:block }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  #rotate { display:flex; position:fixed; inset:0; z-index:1; align-items:center; justify-content:center; background:#000; padding:24px; text-align:center }
+}
