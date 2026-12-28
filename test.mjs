@@ -1,7 +1,7 @@
 // npm test — comprueba que los saltos, el suelo y el cometa siguen funcionando.
 import assert from 'node:assert/strict';
 import { Vector3, Object3D } from 'three';
-import { GREEN, CHROME, MARBLE, SEA, VOLCANO, DONUT, NEON, BINARY, ASTEROID, COMETS, CANNONS, muzzle, PLANETS, ROUTES, TUNE, createPlayer, step, tick, createClock, cometAt, cometPos, cometRate, altitude, center, movePlanets, upOf, createVolcano, BOOM, STEAM, SPOUT, HOLES, holePull, escape, clockRate } from './src/world.js';
+import { GREEN, CHROME, MARBLE, SEA, VOLCANO, DONUT, NEON, BINARY, ASTEROID, COMETS, CANNONS, muzzle, PLANETS, ROUTES, TUNE, createPlayer, step, tick, createClock, cometAt, cometPos, altitude, center, movePlanets, upOf, createVolcano, BOOM, STEAM, SPOUT, HOLES, holePull, escape, clockRate } from './src/world.js';
 import { createSea } from './src/water.js';
 import { cubePose, shadowShows } from './src/pose.js';
 
@@ -255,7 +255,7 @@ for (const [from, a, b, to] of [[GREEN, 0, 1, MARBLE], [MARBLE, 1, 0, GREEN]]) {
   assert.ok(s.grounded && s.planet === to, `aterrizó en ${s.planet.name}, no en ${to.name}`);
 }
 
-// Parada: también te recoge a 2 unidades del aro, y la espera se acorta.
+// Parada: también te recoge a 2 unidades del aro, sin prisas.
 for (const [p, stop] of [[MARBLE, STOPS[0]], [SEA, STOPS[1]], [DONUT, STOPS[2]]]) {
   const { r } = p, on = center(p, stop);
   const s = createPlayer(p);
@@ -263,12 +263,32 @@ for (const [p, stop] of [[MARBLE, STOPS[0]], [SEA, STOPS[1]], [DONUT, STOPS[2]]]
   s.pos.copy(on).addScaledVector(up, r).addScaledVector(side, 2);
   const c = center(p, s.pos);
   s.pos.sub(c).setLength(r + TUNE.half).add(c); // sobre el suelo, también en el tubo del donut
-  let t = 0, waited = 0;
-  while (cometRate(s, t) > 1) { t += DT * TUNE.hurry; waited += DT; }
-  assert.ok(waited < 3, `espera ${waited} s`);
+  let t = 0;
   while (!(cometAt(t + 0.25).distanceTo(stop) < 1)) t += DT;
   run(s, 1, { jumpPressed: true, jumpHeld: true }, t);
   assert.notEqual(s.riding, null, `no recoge junto al aro del ${p.name}`);
+}
+
+// Sin esperar: al llegar a una parada el cometa ya viene, aunque lo hubieras sacado de su ruta.
+for (const [p, stop, line] of [[MARBLE, STOPS[0], 0], [SEA, STOPS[1], 0], [DONUT, STOPS[2], 0], [GREEN, GREEN_STOPS[0], 1]]) {
+  for (const start of [0, 9, 20]) for (const piloted of [false, true]) {
+    movePlanets(0, createPlayer());
+    const s = createPlayer(p, stop.clone().sub(center(p, stop)));
+    s.pos.copy(stop).sub(center(p, stop)).setLength(p.r + TUNE.half).add(center(p, stop));
+    s.cooldown = 999;
+    if (piloted && line === 0) {
+      const pilot = createPlayer();
+      Object.assign(pilot, { riding: 0, cooldown: 99 });
+      run(pilot, 2, { steer: new Vector3(0, 1, 0) });
+      s.flight = pilot.flight;
+      movePlanets(0, createPlayer());
+    }
+    const clock = createClock(start);
+    do tick(clock, s, { move: none, jumpHeld: false, jumpPressed: false }, DT);
+    while (cometPos(s, clock.comet, 0, undefined, line).distanceTo(stop) > 3 && clock.time < 5);
+    assert.ok(clock.time < 3, `espera ${clock.time} s en el ${p.name}`);
+  }
+  movePlanets(0, createPlayer());
 }
 
 // Erupción: avisa antes, lanza al que se queda encima y no toca a los de otros planetas.

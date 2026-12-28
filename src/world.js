@@ -164,10 +164,11 @@ export const createClock = (comet = 0) => ({ time: 0, comet });
 /** Un paso del mundo entero, en este orden. Es el que dan el juego y las pruebas. Devuelve dónde acaba de estallar algo, o null. */
 export function tick(clock, s, input, dt, volcano) {
   movePlanets(clock.time, s);
+  summon(clock, s);
   step(s, input, dt * clockRate(s), clock.comet); // dilatación del tiempo: cerca del horizonte todo se frena
   const boom = volcano?.update(clock.time, s) ?? null;
   clock.time += dt;
-  clock.comet += dt * cometRate(s, clock.comet);
+  clock.comet += dt * cometRate(s);
   return boom;
 }
 
@@ -232,7 +233,6 @@ export const TUNE = {
   cometSpeed: 20,
   tail: 9,          // largo de la cola del cometa
   grab: 4,          // distancia a la cola para engancharse
-  hurry: 10,        // cuánto corre el cometa mientras lo esperas en la parada
   dist: 14,         // distancia de la cámara
   turn: 1.8,        // lo que gira el cometa al pilotarlo
   sling: 0.5,       // cuánto más corre con el tirachinas a tope (0.5 = 1,5 veces)
@@ -277,15 +277,22 @@ export function cometAt(t, back = 0, out = new Vector3(), line = 0) {
 /** Lo que corre el cometa "line" por su ruta en el instante t: más en las rectas, menos en curvas y paradas. */
 export const routeSpeed = (t, line) => COMETS[line].pace.speed(t * TUNE.cometSpeed / CRUISE) * TUNE.cometSpeed / CRUISE;
 
+/** Ritmo del reloj de los cometas: solo lo apura cargar el tirachinas. El reloj es uno para todos a propósito. */
+export const cometRate = s => s.riding !== null ? 1 + TUNE.sling * s.charge : 1;
+
 /**
- * Ritmo del reloj de los cometas: esperando en una parada se da prisa, y al llegar pasa a su velocidad normal.
- * El reloj es uno para todos a propósito: apurar uno (o cargar el tirachinas) apura también los demás.
+ * Esperando en una parada no se espera: si el cometa está lejos, salta por su ruta hasta quedar a LEAD segundos.
+ * ponytail: el reloj es uno, así que el otro cometa salta a la vez; si se nota, un reloj por cometa.
  */
-export function cometRate(s, t) {
-  if (s.riding !== null) return 1 + TUNE.sling * s.charge;
-  const stop = s.grounded && stopNear(s.pos, 7);
-  if (!stop) return 1;
-  return [-1, -0.5, 0, 0.5, 1].some(d => cometAt(t + d, 0, undefined, stop.line).distanceTo(stop.pos) < 6) ? 1 : TUNE.hurry;
+const LEAD = 2;
+function summon(clock, s) {
+  const stop = s.riding === null && s.grounded && stopNear(s.pos, 7);
+  if (!stop) return;
+  const here = d => cometAt(clock.comet + d, 0, undefined, stop.line).distanceTo(stop.pos) < 6;
+  const mine = s.flight && stop.line === s.line; // lo sacaste de la ruta: se compara donde está de verdad
+  if (!mine && [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2].some(here)) return; // viene o se acaba de ir
+  if (mine) s.flight = null;
+  for (let i = 0; i < 400 && !here(LEAD); i++) clock.comet += 0.25;
 }
 
 const bend = new Quaternion(), over = new Vector3();

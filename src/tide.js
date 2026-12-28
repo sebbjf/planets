@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { SEA, VOLCANO, STEAM, SPOUT, chance } from './world.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
-const PUFFS = 140, DROPS = 170;
+const PUFFS = 140, DROPS = 520;
 
 export function createTide(scene, volcano, sea) {
   const ball = new THREE.IcosahedronGeometry(1, 1);
@@ -40,8 +40,8 @@ export function createTide(scene, volcano, sea) {
   }) }));
   const high = new THREE.Vector3(), low = new THREE.Vector3();
 
-  // Surtidor: dos hebras de gotas que se trenzan.
-  const water = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.42), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 }), DROPS);
+  // Surtidor: el volcán tira del mar; sube en columna, se estira y cae roto en gotas.
+  const water = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 }), DROPS);
   const blue = new THREE.Color(0x2878d0), white = new THREE.Color(0xd8f8ff), c = new THREE.Color();
   for (let i = 0; i < DROPS; i++) water.setColorAt(i, c.lerpColors(blue, white, chance(i) ** 2));
   water.frustumCulled = false; // se recoloca cada fotograma
@@ -51,11 +51,9 @@ export function createTide(scene, volcano, sea) {
   const dummy = new THREE.Object3D(), back = new THREE.Vector3();
 
   // La costra que deja el agua en el volcán.
-  const cap = (size, colour) => new THREE.Mesh(new THREE.SphereGeometry(VOLCANO.r + size, 32, 8, 0, Math.PI * 2, 0, SPOUT.reach / VOLCANO.r),
-    new THREE.MeshBasicMaterial({ color: colour, transparent: true, depthWrite: false }));
-  const crust = cap(0.12, 0x181024), shine = cap(0.16, 0x70e0ff);
-  shine.material.blending = THREE.AdditiveBlending;
-  scene.add(crust, shine);
+  const crust = new THREE.Mesh(new THREE.SphereGeometry(VOLCANO.r + 0.12, 32, 8, 0, Math.PI * 2, 0, SPOUT.reach / VOLCANO.r),
+    new THREE.MeshBasicMaterial({ color: 0x2a0e08, transparent: true, depthWrite: false }));
+  scene.add(crust);
 
   let spat = 0;
   return {
@@ -93,12 +91,20 @@ export function createTide(scene, volcano, sea) {
         across.crossVectors(dir, UP).normalize();
         other.crossVectors(dir, across);
         const head = Math.min(1, since / SPOUT.rise), tail = Math.max(0, (since - SPOUT.pour) / SPOUT.rise);
+        const sway = Math.sin(t * 1.3) * 0.9; // la columna entera cabecea
         for (let i = 0; i < DROPS; i++) {
-          const u = (i / DROPS + t * 0.8) % 1, a = u * 9 - t * 7 + (i % 2) * Math.PI;
-          const waist = Math.sin(Math.PI * u), wide = 0.35 + 1.1 * (1 - waist) + 0.4 * chance(i + 0.5);
-          dummy.position.lerpVectors(from, to, u).addScaledVector(across, Math.cos(a) * wide).addScaledVector(other, Math.sin(a) * wide);
-          dummy.scale.setScalar(u <= head && u >= tail ? 0.5 + 0.8 * chance(i + 0.2) : 0);
-          dummy.rotation.set(t * 5 + i, i, 0);
+          // Sale deprisa, se frena a medio camino (tiran de ella por los dos lados) y cae acelerando.
+          const p = (chance(i + 0.7) + t * 0.55) % 1, u = p + 0.7 * Math.sin(2 * Math.PI * p) / (2 * Math.PI);
+          const fall = Math.max(0, u - 0.7) / 0.3; // al final se rompe y salpica
+          const thick = 0.25 + 2.2 * (1 - u) ** 4 + 2.4 * fall ** 2;
+          const a = chance(i) * 2 * Math.PI, far = Math.sqrt(chance(i + 0.3)) * thick;
+          const wave = Math.sin(u * 14 - t * 9) * 0.25 * Math.sin(Math.PI * u), bow = sway * Math.sin(Math.PI * u);
+          dummy.position.lerpVectors(from, to, u)
+            .addScaledVector(across, Math.cos(a) * far + bow + wave).addScaledVector(other, Math.sin(a) * far);
+          const size = p <= head && p >= tail ? (0.5 + chance(i + 0.2)) * (1 - 0.45 * fall) : 0;
+          dummy.quaternion.setFromUnitVectors(UP, back);
+          // Cuanto más corre, más estirada.
+          dummy.scale.set(size, size * (1 + 1.6 * Math.abs(Math.cos(2 * Math.PI * p))), size);
           dummy.updateMatrix();
           water.setMatrixAt(i, dummy.matrix);
         }
@@ -112,13 +118,10 @@ export function createTide(scene, volcano, sea) {
 
       // La costra cuaja cuando llega el agua y se va deshaciendo.
       const set = since - SPOUT.rise, cold = set < 0 ? 0 : Math.min(1, set * 2) * Math.max(0, 1 - (set - SPOUT.pour) / SPOUT.cool);
-      for (const mesh of [crust, shine]) {
-        mesh.visible = cold > 0;
-        mesh.position.copy(VOLCANO.pos);
-        mesh.quaternion.setFromUnitVectors(UP, back.copy(dir).negate());
-      }
-      crust.material.opacity = 0.9 * cold;
-      shine.material.opacity = 0.16 * cold * (0.6 + 0.4 * Math.sin(t * 8));
+      crust.visible = cold > 0;
+      crust.position.copy(VOLCANO.pos);
+      crust.quaternion.setFromUnitVectors(UP, back.copy(dir).negate());
+      crust.material.opacity = 0.85 * cold;
 
       for (const p of puffs) {
         if (p.life <= p.age) { p.mesh.visible = false; continue; }
