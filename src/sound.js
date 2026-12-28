@@ -1,6 +1,11 @@
 import { PLANETS } from './world.js';
-// Sonido sintetizado al estilo SNES: sin archivos y sin música. Cada planeta tiene su aire; en el vacío, silencio. No hace nada hasta que tocas algo.
+// Sin música. Los efectos de un disparo son archivos (src/sfx, se generan con sfx/make.py); lo continuo se sintetiza aquí.
+// Cada planeta tiene su aire; en el vacío, silencio. No hace nada hasta que tocas algo.
 const VOLUME = 0.35; // volumen general
+const SAMPLES = 1.6; // volumen de los efectos frente a lo continuo
+const STEPS = { verde: 'grass', cromo: 'metal', 'mármol': 'stone', asteroide: 'stone', mar: 'water', 'volcán': 'ash', donut: 'soft', 'neón rosa': 'neon', 'neón azul': 'neon' };
+const FILES = import.meta.glob('./sfx/*.mp3', { eager: true, query: '?url', import: 'default' });
+const buffers = {}, last = {}; // variantes de cada efecto y la última que sonó
 const COMET = { base: 0.005, near: 0.12, range: 30 }; // zumbido del cometa: lejos, cerca y alcance
 
 let airs, rush;
@@ -13,6 +18,13 @@ function init() {
   master = ctx.createGain();
   master.gain.value = VOLUME;
   master.connect(ctx.destination);
+
+  for (const [path, url] of Object.entries(FILES)) {
+    const name = path.match(/([a-z_]+)_\d+\.mp3$/)[1];
+    fetch(url).then((r) => r.arrayBuffer()).then((data) => ctx.decodeAudioData(data))
+      .then((buffer) => (buffers[name] ??= []).push(buffer))
+      .catch((error) => console.warn('sonido sin cargar', path, error));
+  }
 
   // Ruido con cada muestra repetida: suena granulado, como de consola.
   noiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -97,38 +109,23 @@ if (Context) {
 
 const ready = () => ctx?.state === 'running';
 
-// Conecta "src" al volumen general con una envolvente que se apaga en "dur" segundos.
-function voice(src, vol, dur, filter) {
-  const t = ctx.currentTime, gain = ctx.createGain();
-  gain.gain.setValueAtTime(vol, t);
-  gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  (filter ? src.connect(filter) : src).connect(gain).connect(master);
-  src.start(t);
-  src.stop(t + dur);
+// Toca una variante de "name", sin repetir la anterior.
+function play(name, vol = 1) {
+  const list = buffers[name];
+  if (!ready() || !list) return;
+  let i = Math.floor(Math.random() * list.length);
+  if (i === last[name]) i = (i + 1) % list.length;
+  last[name] = i;
+  const src = ctx.createBufferSource(), gain = ctx.createGain();
+  src.buffer = list[i];
+  gain.gain.value = vol * SAMPLES;
+  src.connect(gain).connect(master);
+  src.start();
 }
 
-// Nota que se desliza de "from" a "to" Hz.
-function tone(type, from, to, dur, vol) {
-  const osc = ctx.createOscillator();
-  osc.type = type;
-  osc.frequency.setValueAtTime(from, ctx.currentTime);
-  osc.frequency.exponentialRampToValueAtTime(to, ctx.currentTime + dur);
-  voice(osc, vol, dur);
-}
-
-// Golpe de ruido filtrado por debajo de "cutoff" Hz.
-function noise(cutoff, dur, vol) {
-  const src = ctx.createBufferSource(), low = ctx.createBiquadFilter();
-  src.buffer = noiseBuffer;
-  low.type = 'lowpass';
-  low.frequency.value = cutoff;
-  voice(src, vol, dur, low);
-}
-
-let foot = 0;
 export const sfx = {
-  jump() { if (ready()) tone('square', 220, 520, 0.14, 0.18); },
-  step(planet) { if (ready()) noise(planet.air[5] * ((foot ^= 1) ? 1 : 0.8), 0.05, 0.12); },
+  jump() { play('jump'); },
+  step(planet) { play(`step_${STEPS[planet.name]}`); },
   // "near": cuánto te envuelve el planeta (0 en el vacío). "speed": lo que silba el aire al volar.
   air(planet, near, speed) {
     if (!ready()) return;
@@ -137,55 +134,24 @@ export const sfx = {
     rush.gain.gain.setTargetAtTime(0.25 * k, ctx.currentTime, 0.15);
     rush.filter.frequency.setTargetAtTime(400 + 1400 * k, ctx.currentTime, 0.15);
   },
-  pad() { if (ready()) { tone('sine', 520, 780, 0.25, 0.25); tone('triangle', 780, 1170, 0.4, 0.15); } },
-  depart() { if (ready()) { tone('sine', 200, 900, 0.9, 0.25); noise(1500, 0.6, 0.12); } },
-  land(k) { // k: 0 suave, 1 fuerte
-    if (!ready()) return;
-    tone('triangle', 160, 45, 0.18, 0.25 + 0.55 * k);
-    noise(600, 0.1, 0.1 + 0.3 * k);
-  },
-  grab() { if (ready()) { tone('square', 440, 880, 0.1, 0.15); tone('triangle', 660, 1320, 0.25, 0.3); } },
-  release() { if (ready()) { tone('square', 700, 250, 0.16, 0.15); noise(2500, 0.2, 0.15); } },
+  pad() { play('pad'); },
+  depart() { play('depart'); },
+  land(k) { play(k < 0.5 ? 'land_soft' : 'land_hard', 0.6 + 0.4 * k); }, // k: 0 suave, 1 fuerte
+  grab() { play('grab'); },
+  release() { play('release'); },
   boom(distance) {
     const near = 1 - distance / 40;
-    if (!ready() || near <= 0) return;
-    tone('triangle', 110, 30, 0.45, 0.6 * near * near);
-    noise(900, 0.5, 0.5 * near * near);
+    if (near > 0) play('boom', near * near);
   },
-  // Vapor: un siseo agudo que se apaga.
-  hiss() {
-    if (!ready()) return;
-    const src = ctx.createBufferSource(), high = ctx.createBiquadFilter();
-    src.buffer = noiseBuffer;
-    high.type = 'highpass';
-    high.frequency.value = 2500;
-    voice(src, 0.22, 0.9, high);
-  },
-  rumble(k) { if (ready()) noise(120 + 200 * k, 0.3, 0.15 + 0.4 * k); },
+  hiss() { play('hiss'); }, // vapor
+  rumble(k) { play('rumble', 0.3 + 0.7 * k); },
   warp(dur) {
     if (!ready()) return;
-    // Dos graves desafinados que baten, y un chirrido que crece hasta cortarse de golpe.
-    const t = ctx.currentTime;
-    for (const [type, from, to, vol] of [['sawtooth', 38, 58, 0.22], ['sawtooth', 41, 66, 0.22], ['square', 190, 1700, 0.07], ['triangle', 900, 45, 0.2]]) {
-      const osc = ctx.createOscillator(), gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(from, t);
-      osc.frequency.exponentialRampToValueAtTime(to, t + dur);
-      gain.gain.setValueAtTime(vol * 0.2, t);
-      gain.gain.exponentialRampToValueAtTime(vol, t + dur * 0.92);
-      gain.gain.linearRampToValueAtTime(0, t + dur * 0.95);
-      osc.connect(gain).connect(master);
-      osc.start(t);
-      osc.stop(t + dur);
-    }
+    play('warp'); // dura HOLES.warp (6 s): si cambia, hay que volver a generarlo
     for (let at = 0.3, gap = 0.95; at < dur * 0.9; at += gap, gap *= 0.85) setTimeout(() => this.heart(0.5 + 0.5 * at / dur), at * 1000);
   },
-  heart(k) { // dos golpes: pum-pum
-    if (!ready()) return;
-    tone('sine', 90, 35, 0.16, 0.9 * k);
-    setTimeout(() => ready() && tone('sine', 70, 30, 0.14, 0.6 * k), 170);
-  },
-  blast() { if (ready()) { noise(5000, 1.4, 0.9); tone('sawtooth', 500, 25, 1.4, 0.6); } },
+  heart(k) { play('heart', k); },
+  blast() { play('blast'); },
   dread(black, white) {
     if (!ready()) return;
     abyss.gain.setTargetAtTime(0.7 * black * black, ctx.currentTime, 0.2);
