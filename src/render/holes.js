@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HOLES } from '../game/world.js';
+import { NOISE } from './effects.js';
 
 const time = { value: 0 };
 const BASE = 1.6;
@@ -124,6 +125,19 @@ function shockwaves() {
   return { group, update };
 }
 
+// The trip from the black hole to the white one: the black-bounce spacetime of Simpson & Visser (2019), where the
+// singularity is replaced by a throat: ds2 = -dT2 + (dl + sqrt(2/R) dT)2 + R(l)2 dO2, in units of the hole's mass.
+// Space itself flows like a river, faster than light where R < 2: in through one horizon, out through the other.
+// The traveller just floats along from rest far away, so the distortion and Doppler shifts all follow from the metric.
+// THROAT is the narrowest radius and HALF half its length.
+const THROAT = 1, HALF = 1.5, FAR = HALF + 6;
+const fallen = [FAR];
+for (const dt = 0.01; fallen.at(-1) > -FAR;) {
+  const l = fallen.at(-1);
+  fallen.push(l - dt * Math.sqrt(2 / Math.hypot(THROAT, Math.max(Math.abs(l) - HALF, 0))));
+}
+export const fallAt = progress => fallen[Math.round(progress * (fallen.length - 1))];
+
 export function createHoles(scene) {
   const big = HOLES.rs / BASE;
   const effects = [[chaos(), HOLES.black], [chaos(true), HOLES.white], [shockwaves(), HOLES.white]];
@@ -136,25 +150,14 @@ export function createHoles(scene) {
   scene.add(lens(HOLES.black, true), lens(HOLES.white, false));
 
   const tunnel = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { progress: { value: 0 }, after: { value: 0 } },
+    uniforms: { progress: { value: 0 }, after: { value: 0 }, here: { value: 0 } },
+    defines: { THROAT: THROAT.toFixed(2), HALF: HALF.toFixed(2) },
     vertexShader: `varying vec2 at; void main() { at = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: `
-      uniform float progress, after; varying vec2 at;
-      // The trip through the Interstellar wormhole (James, von Tunzelmann, Franklin & Thorne 2015): ds2 = -dt2 + dl2 + r(l)2 dO2,
-      // a throat of radius 1 and half length HALF, opening out with lensing mass MASS. Each pixel follows its light ray
-      // back to the sky it comes from, then applies what the traveller's own speed does to it.
-      #define HALF 1.5
-      #define MASS 0.35
-      vec2 shape(float l) { // r and dr/dl
-        float x = 2.0 * max(abs(l) - HALF, 0.0) / (3.14159265 * MASS), t = atan(x);
-        return vec2(1.0 + MASS * (x * t - 0.5 * log(1.0 + x * x)), sign(l) * 0.6366198 * t);
-      }
-      float hash(vec3 c) { return fract(sin(dot(c, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-      float noise(vec3 p) {
-        vec3 i = floor(p), f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
-                   mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+      uniform float progress, after, here; varying vec2 at; ${NOISE}
+      vec2 shape(float l) { // R and dR/dl
+        float x = max(abs(l) - HALF, 0.0), r = sqrt(THROAT * THROAT + x * x);
+        return vec2(r, sign(l) * x / r);
       }
       float fbm(vec3 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.1 + 1.7; a *= 0.5; } return v; }
       // Thermal light seen with Doppler factor k is thermal light at k times the temperature: exact, per wavelength.
@@ -182,7 +185,7 @@ export function createHoles(scene) {
       vec3 giant(vec3 c, vec3 d, float k) {
         vec3 to = normalize(vec3(-0.3, 0.14, 0.94)), side = normalize(cross(to, vec3(0.25, 1.0, 0.0))), up = cross(side, to);
         if (dot(d, to) < 0.0) return c;
-        vec2 q = vec2(dot(d, side), dot(d, up)) / 0.17;
+        vec2 q = vec2(dot(d, side), dot(d, up)) / 0.3;
         float body = smoothstep(1.02, 0.98, length(q)), ring = length(q * vec2(1.0, 3.6));
         vec3 normal = vec3(q, sqrt(max(0.0, 1.0 - dot(q, q))));
         float lit = max(dot(normal, normalize(vec3(0.7, 0.4, 0.55))), 0.0) + 0.04;
@@ -192,31 +195,54 @@ export function createHoles(scene) {
         float on = step(1.35, ring) * step(ring, 2.3) * (q.y < 0.0 ? 1.0 : 1.0 - body);
         return mix(c, vec3(0.95, 0.82, 0.65) * gaps * doppler(5500.0, k), 0.85 * on);
       }
+      // How the light ray (l, p) moves on, for energy E and angular momentum L. The first is dl, the second dp.
+      vec2 push(float l, float p, float E, float L, out float w, out float r) {
+        vec2 s = shape(l);
+        float river = sqrt(2.0 / s.x);
+        r = s.x;
+        w = E + river * p; // the light's energy for whoever falls past this point
+        return vec2(p - river * w, -0.5 * river * s.y / s.x * w * p + L * L * s.y / (s.x * s.x * s.x));
+      }
       void main() {
-        float x = 1.0 - 2.0 * progress, l = 7.0 * (0.55 * x * x * x + 0.45 * x), wave = sin(progress * 3.14159);
         vec3 view = normalize(vec3(at * vec2(1.333, 1.0) * 1.05, 1.0));
-        float yaw = 0.45 * sin(progress * 6.28318), roll = 0.9 * smoothstep(0.1, 0.9, progress);
+        float yaw = 0.3 * sin(progress * 6.28318), roll = 0.9 * smoothstep(0.1, 0.9, progress);
         view.xy = mat2(cos(roll), -sin(roll), sin(roll), cos(roll)) * view.xy;
         view.xz = mat2(cos(yaw), -sin(yaw), sin(yaw), cos(yaw)) * view.xz;
-        // Aberration and Doppler shift of a traveller moving forward at speed v (as a fraction of light).
-        float v = 0.65 * wave * wave, turn = 1.0 - v * view.z, slow = sqrt(1.0 - v * v), k = slow / turn;
-        view = vec3(view.xy * slow, view.z - v) / turn;
-        float across = length(view.xy), b = shape(l).x * across, p = -view.z, phi = 0.0;
-        for (int i = 0; i < 180; i++) { // midpoint steps along the geodesic
-          float ds = 0.09 + 0.12 * max(abs(l) - HALF, 0.0);
-          vec2 s = shape(l);
-          float lm = l + 0.5 * ds * p, pm = p + 0.5 * ds * b * b * s.y / (s.x * s.x * s.x);
-          s = shape(lm);
-          l += ds * pm;
-          p += ds * b * b * s.y / (s.x * s.x * s.x);
-          phi += ds * b / (s.x * s.x);
-          if (abs(l) > 40.0 && l * p > 0.0) break;
+        float across = length(view.xy), l = here, p = view.z, r = shape(l).x, w = 1.0;
+        float E = 1.0 - sqrt(2.0 / r) * p, L = r * across, phi = 0.0, label = 0.0, clear = 1.0;
+        vec2 aim = view.xy / max(across, 0.0001);
+        vec3 c = vec3(0.0);
+        for (int i = 0; i < 170; i++) { // midpoint steps back along the ray
+          float dt = 0.07 + 0.11 * max(abs(l) - HALF - 1.0, 0.0);
+          vec2 k = push(l, p, E, L, w, r);
+          float ds = dt / w;
+          k = push(l - 0.5 * ds * k.x, p - 0.5 * ds * k.y, E, L, w, r);
+          l -= ds * k.x;
+          p -= ds * k.y;
+          phi += ds * L / (r * r);
+          label += ds * p * sqrt(0.5 * r);
+          // Gas falling in along with the traveller: it glows by its own heat, and tides comb it into threads.
+          float near = smoothstep(HALF + 2.0, HALF, abs(l));
+          if (near > 0.0) {
+            float swirl = 1.2 * progress + 0.5 * label / (r + 1.0);
+            vec2 a = mat2(cos(swirl), -sin(swirl), sin(swirl), cos(swirl)) * aim * sin(phi);
+            vec3 q = vec3(a, cos(phi)) * 3.5 + vec3(0.0, 0.0, label * 0.35);
+            float thread = 1.0 - abs(2.0 * noise(q) - 1.0), wisp = 1.0 - abs(2.0 * noise(q * 2.7 + 5.0) - 1.0);
+            float gas = near * (pow(thread, 14.0) + 0.6 * pow(wisp, 14.0) * thread) * dt;
+            c += clear * gas * 0.8 * mix(vec3(0.25, 0.4, 1.0), vec3(1.0, 0.3, 0.06), smoothstep(-HALF, HALF, l)) * doppler(5000.0, 1.0 / w);
+            clear *= exp(-1.2 * gas);
+          }
+          if (w > 25.0 || abs(l) > 40.0) break;
         }
-        float bend = phi + atan(b / shape(l).x, abs(p));
-        vec3 d = vec3(sin(bend) * view.xy / max(across, 0.0001), cos(bend));
-        vec3 c = l > 0.0
-          ? galaxy(d, normalize(vec3(0.3, 1.0, 0.2)), normalize(vec3(0.55, -0.1, -0.83)), vec3(1.0, 0.55, 0.22), vec3(0.35, 0.12, 0.3), k)
-          : giant(galaxy(d, normalize(vec3(-0.8, 0.5, 0.35)), normalize(vec3(0.45, 0.6, 0.66)), vec3(0.45, 0.75, 1.0), vec3(0.3, 0.1, 0.6), k), d, k);
+        // Light that never came from a sky piles up at a horizon, redshifted into the dark.
+        if (abs(l) > 12.0 && E > 0.0) {
+          float bend = phi + asin(min(L / (E * r), 1.0));
+          vec3 d = vec3(sin(bend) * aim, l > 0.0 ? -cos(bend) : cos(bend));
+          float k = 1.0 / E;
+          c += clear * (l > 0.0
+            ? galaxy(d, normalize(vec3(0.3, 1.0, 0.2)), normalize(vec3(0.55, -0.1, -0.83)), vec3(1.0, 0.55, 0.22), vec3(0.35, 0.12, 0.3), k)
+            : giant(galaxy(d, normalize(vec3(-0.8, 0.5, 0.35)), normalize(vec3(0.45, 0.6, 0.66)), vec3(0.45, 0.75, 1.0), vec3(0.3, 0.1, 0.6), k), d, k));
+        }
         c = 1.0 - exp(-1.4 * c); // film-like roll-off, so bright light never clips flat
         gl_FragColor = vec4(c, smoothstep(0.0, 0.07, progress) * (1.0 - after));
       }`,
@@ -237,7 +263,9 @@ export function createHoles(scene) {
       const inside = player.warp > 0;
       if (inside) left = t;
       tunnel.visible = t - left < FLASH;
-      tunnel.material.uniforms.progress.value = inside ? 1 - player.warp / HOLES.warp : 1;
+      const progress = inside ? 1 - player.warp / HOLES.warp : 1;
+      tunnel.material.uniforms.progress.value = progress;
+      tunnel.material.uniforms.here.value = fallAt(progress);
       tunnel.material.uniforms.after.value = (t - left) / FLASH;
     },
   };
