@@ -7,7 +7,7 @@ const color = hex => ({ value: new THREE.Color(hex) });
 const UP = new THREE.Vector3(0, 1, 0);
 const SEA_LEVEL = -0.15;
 
-const NOISE = `
+export const NOISE = `
   float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
   float noise(vec3 p) {
     vec3 i = floor(p), f = fract(p);
@@ -28,14 +28,15 @@ const sphereShader = (uniforms, fragmentShader) => new THREE.ShaderMaterial({
   fragmentShader: `uniform float time; varying vec3 at, normalW; ${NOISE} ${fragmentShader}`,
 });
 
-export function water(mesh, r) {
+export function water(mesh, r, lamp) {
   const sea = createSea(r);
   const { geometry, dirs, height } = sea;
   const position = geometry.attributes.position;
   mesh.clear();
   mesh.geometry = geometry;
   mesh.material = new THREE.ShaderMaterial({
-    uniforms: { r: { value: r + SEA_LEVEL }, deep: color(0x0a1c58), mid: color(0x1860a8), sky: color(0x60b0e0), foam: color(0xe8fcff) },
+    uniforms: { r: { value: r + SEA_LEVEL }, deep: color(0x0a1c58), mid: color(0x1860a8), sky: color(0x60b0e0), foam: color(0xe8fcff),
+      lamp: { value: lamp.position }, lampColor: { value: lamp.color }, lampReach: { value: lamp.distance } },
     vertexShader: `
       varying vec3 n, view;
       varying float h;
@@ -48,16 +49,22 @@ export function water(mesh, r) {
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: `
-      uniform vec3 deep, mid, sky, foam;
+      uniform vec3 deep, mid, sky, foam, lamp, lampColor;
+      uniform float lampReach;
       varying vec3 n, view;
       varying float h;
       void main() {
         vec3 N = normalize(n), V = normalize(view), L = normalize(vec3(1.0, 2.0, 1.5));
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
         vec3 c = mix(deep, mid, clamp((dot(N, L) - 0.4) * 1.8 + h * 7.0, 0.0, 1.0));
-        c = mix(c, sky, fresnel);
+        float sunUp = dot(N, L), day = smoothstep(-0.15, 0.35, sunUp);
+        c = mix(c, sky, fresnel * (0.25 + 0.75 * day));
         c = mix(c, foam, smoothstep(0.07, 0.22, h));
-        c += foam * step(0.7, pow(max(dot(reflect(-L, N), V), 0.0), 40.0));
+        c += foam * step(0.7, pow(max(dot(reflect(-L, N), V), 0.0), 40.0)) * step(0.0, sunUp);
+        // The comet's lamp: a soft wash on the faces turned to it, plus a hard glint like the sun's.
+        vec3 toLamp = lamp - (cameraPosition - view), C = normalize(toLamp);
+        float near = pow(max(1.0 - length(toLamp) / lampReach, 0.0), 2.0);
+        c += lampColor * near * (max(dot(N, C), 0.0) * 0.5 + step(0.7, pow(max(dot(reflect(-C, N), V), 0.0), 40.0)));
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
@@ -312,6 +319,9 @@ function explosions(mesh, r, volcano) {
   });
 }
 
+// Where water is falling on the lava: no flames there until the rock heats up again.
+export const quench = { dir: { value: new THREE.Vector3(0, 1, 0) }, amount: { value: 0 }, cos: { value: 1 } };
+
 export function fire(mesh, r, randomDir, volcano) {
   mesh.clear();
   mesh.geometry = new THREE.SphereGeometry(r, 64, 48);
@@ -345,13 +355,14 @@ export function fire(mesh, r, randomDir, volcano) {
 
   const PUFFS = 8, SOURCES = 60;
   const blaze = new THREE.ShaderMaterial({
-    uniforms: { time, red: color(0x901000), orange: color(0xff6008), yellow: color(0xffe060) },
+    uniforms: { time, red: color(0x901000), orange: color(0xff6008), yellow: color(0xffe060), wet: quench.dir, soak: quench.amount, wetCos: quench.cos },
     vertexShader: `
-      attribute float phase; uniform float time; varying float age;
+      attribute float phase; uniform float time, soak, wetCos; uniform vec3 wet; varying float age;
       void main() {
         age = fract(time * 1.1 + phase);
         vec3 p = position * (1.0 - age) * smoothstep(0.0, 0.15, age + 0.05);
         p.y += age * age * 0.9 + age * 1.3;
+        p *= 1.0 - soak * step(wetCos, dot(normalize(instanceMatrix[3].xyz), wet));
         p.x += sin(time * 3.0 + phase * 40.0 + age * 5.0) * 0.25 * age;
         p.z += cos(time * 2.3 + phase * 23.0 + age * 4.0) * 0.25 * age;
         gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.0);

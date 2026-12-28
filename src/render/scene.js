@@ -81,8 +81,9 @@ function neonBall({ pos, r, color }) {
   const halo = (size, opacity) => new THREE.Mesh(new THREE.IcosahedronGeometry(r * size, 3),
     new THREE.MeshBasicMaterial({ color, opacity, transparent: true, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
   const aura = halo(2, 0.07);
-  mesh.add(tubes, halo(1.15, 0.35), halo(1.45, 0.12), aura);
-  mesh.userData.aura = aura;
+  const shell = halo(1.45, 0.12);
+  mesh.add(tubes, halo(1.15, 0.35), shell, aura);
+  Object.assign(mesh.userData, { aura, shell });
   mesh.position.copy(pos);
   return mesh;
 }
@@ -326,36 +327,68 @@ export function createScene(volcano, render) {
   };
   const cannons = CANNONS.map(sunlet);
 
-  const wakes = NEON.map(p => {
-    const paint = halo(p.color, 0.22);
-    const beads = Array.from({ length: 30 }, (_, i) => {
-      const m = new THREE.Mesh(ball, paint);
-      m.position.copy(p.pos);
-      m.scale.setScalar(2.2 * (1 - i / 30) + 0.2);
-      scene.add(m);
-      return m;
-    });
-    return { p, beads };
-  });
-  const spark = halo(0xc8b0ff, 0.8), across = new THREE.Vector3(), wave = new THREE.Vector3();
-  const arcs = Array.from({ length: 28 }, () => {
-    const m = new THREE.Mesh(glint, spark);
-    scene.add(m);
-    return m;
-  });
+  // Gas torn off by the tides. Each grain only feels the gravity of the two balls, with the masses their orbit
+  // implies (Kepler, shared by volume), so streams bend, wrap around and fall back on their own.
+  const GM = 4 * Math.PI ** 2 * BINARY.a ** 3 / BINARY.period ** 2;
+  const bodies = NEON.map(p => ({ p, gm: GM * p.r ** 3 / NEON.reduce((sum, q) => sum + q.r ** 3, 0),
+    was: p.pos.clone(), vel: new THREE.Vector3(), due: 0 }));
+  const GRAINS = 1500, LIFE = 1.3;
+  const spots = new THREE.BufferAttribute(new Float32Array(GRAINS * 3), 3), tones = new THREE.BufferAttribute(new Float32Array(GRAINS * 3), 3);
+  const grains = Array.from({ length: GRAINS }, () => ({ pos: new THREE.Vector3(), vel: new THREE.Vector3(), age: LIFE, tone: null }));
+  const gas = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', spots).setAttribute('color', tones),
+    new THREE.PointsMaterial({ vertexColors: true, size: 0.75, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  gas.frustumCulled = false;
+  scene.add(gas);
+  const across = new THREE.Vector3(), side = new THREE.Vector3(), pull = new THREE.Vector3();
+  let then = 0, next = 0;
   const exchange = t => {
-    const [a, b] = NEON;
-    across.subVectors(b.pos, a.pos);
-    const d = across.length(), near = THREE.MathUtils.clamp((26 - d) / 14, 0.2, 1);
+    const dt = THREE.MathUtils.clamp(t - then, 0, 0.05);
+    then = t;
+    const [a, b] = NEON, d = across.subVectors(b.pos, a.pos).length();
     across.divideScalar(d);
-    arcs.forEach((m, i) => {
-      const k = (t * 0.9 + i / arcs.length) % 1, back = i % 2;
-      const along = a.r + (back ? 1 - k : k) * (d - a.r - b.r);
-      wave.randomDirection().multiplyScalar(0.3 * near);
-      m.position.set(Math.cos(i * 2.4 + t * 5), Math.sin(i * 2.4 + t * 5), Math.cos(i + t * 3)).cross(across)
-        .multiplyScalar(Math.sin(Math.PI * k) * (1 + 2 * near)).add(wave).add(a.pos).addScaledVector(across, along);
-      m.scale.setScalar(2.2 + 2.5 * near * Math.sin(Math.PI * k));
+    bodies.forEach((body, n) => {
+      const { p } = body, other = bodies[1 - n].p, way = n ? -1 : 1;
+      if (dt) body.vel.subVectors(p.pos, body.was).divideScalar(dt);
+      body.was.copy(p.pos);
+      // Tidal strain grows as (other radius / distance) cubed for equal densities: the small ball suffers more.
+      const strain = (other.r / d) ** 3;
+      body.due += dt * (25 + 350000 * strain ** 2);
+      for (; body.due >= 1; body.due--) {
+        const g = grains[next = (next + 1) % GRAINS];
+        // It leaves through the point facing the other ball, carrying the orbital speed of its source.
+        side.copy(across).multiplyScalar(way).addScaledVector(pull.randomDirection(), 0.07).normalize();
+        g.pos.copy(p.pos).addScaledVector(side, p.r * 1.05);
+        g.vel.copy(body.vel).addScaledVector(side, Math.sqrt(2 * body.gm / p.r) * (0.58 + 0.06 * Math.random()));
+        g.age = 0;
+        g.tone = p.color;
+      }
+      // Two bulges, towards and away from the other ball, keeping the volume.
+      const long = 1 + 5 * strain;
+      const mesh = meshes[PLANETS.indexOf(p)];
+      for (const glow of [mesh.userData.shell, mesh.userData.aura]) {
+        glow.quaternion.setFromUnitVectors(UP, across);
+        glow.scale.x /= Math.sqrt(long);
+        glow.scale.y *= long;
+        glow.scale.z /= Math.sqrt(long);
+      }
     });
+    const colour = new THREE.Color();
+    grains.forEach((g, i) => {
+      for (let step = 0; step < 4 && g.age < LIFE; step++) {
+        for (const { p, gm } of bodies) {
+          const far = pull.subVectors(p.pos, g.pos).length();
+          if (far < p.r && g.age > 0.1) g.age = LIFE;
+          g.vel.addScaledVector(pull, gm / Math.max(far, p.r) ** 3 * dt / 4);
+        }
+        g.pos.addScaledVector(g.vel, dt / 4);
+        g.age += dt / 4;
+      }
+      const glow = Math.max(0, 1 - g.age / LIFE);
+      spots.setXYZ(i, g.pos.x, g.pos.y, g.pos.z);
+      colour.set(g.tone ?? 0).multiplyScalar(glow);
+      tones.setXYZ(i, colour.r, colour.g, colour.b);
+    });
+    spots.needsUpdate = tones.needsUpdate = true;
   };
   const LAST = 1.3;
   const shell = new THREE.SphereGeometry(1, 48, 32), clash = { value: 0 };
@@ -376,32 +409,6 @@ export function createScene(volcano, render) {
   });
   const flash = new THREE.Mesh(shell, halo(0xffffff, 0));
   scene.add(flash);
-  const bolts = [NEON[0].color, 0xffffff, NEON[1].color].map(color => {
-    const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(16 * 3), 3));
-    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color }));
-    line.frustumCulled = false;
-    scene.add(line);
-    return line;
-  });
-  const dir = new THREE.Vector3(), point = new THREE.Vector3(), jag = new THREE.Vector3();
-  let zapped = 0;
-  const zap = (t, a, b) => {
-    const d = dir.subVectors(b.pos, a.pos).length(), power = THREE.MathUtils.clamp((19 - d) / (19 - CLASH), 0, 1);
-    for (const line of bolts) line.visible = power > 0 && Math.random() < 0.3 + 0.7 * power;
-    if (t - zapped < 0.05 || power === 0) return;
-    zapped = t;
-    dir.divideScalar(d);
-    for (const line of bolts) {
-      const at = line.geometry.attributes.position;
-      for (let i = 0; i < at.count; i++) {
-        const k = i / (at.count - 1);
-        point.copy(a.pos).addScaledVector(dir, a.r + k * (d - a.r - b.r))
-          .addScaledVector(jag.randomDirection(), 2 * Math.sin(Math.PI * k));
-        at.setXYZ(i, point.x, point.y, point.z);
-      }
-      at.needsUpdate = true;
-    }
-  };
   let hit = -Infinity, close = false;
   const soft = document.createElement('canvas');
   soft.width = soft.height = 64;
@@ -456,7 +463,6 @@ export function createScene(volcano, render) {
     nebula.rotation.y = -t * 0.04;
     for (const paint of tints) paint.opacity = (0.1 - 0.06 * seen) * (1 + 0.15 * Math.sin(t * 0.7));
     shimmer.opacity = 0.6 - 0.35 * seen;
-    zap(t, a, b);
     const bang = Math.max(0, 1 - (t - hit) / 0.45);
     flash.visible = bang > 0;
     flash.position.lerpVectors(a.pos, b.pos, 0.5);
@@ -472,23 +478,16 @@ export function createScene(volcano, render) {
       mesh.material.uniforms.fade.value = (1 - age) * seen;
     }
   };
-  let dropped = 0;
   const trail = (t, eye) => {
     NEON.forEach((p, i) => meshes[PLANETS.indexOf(p)].userData.aura.scale.setScalar(1 + 0.12 * Math.sin(t * 7 + i * Math.PI)));
+    NEON.forEach(p => meshes[PLANETS.indexOf(p)].userData.shell.scale.setScalar(1));
     exchange(t);
     burst(t, eye);
-    if (t - dropped < 0.03) return;
-    dropped = t;
-    for (const { p, beads } of wakes) {
-      const other = NEON[p === NEON[0] ? 1 : 0].pos;
-      for (let i = beads.length - 1; i > 0; i--) beads[i].position.copy(beads[i - 1].position).lerp(other, 0.008);
-      beads[0].position.copy(p.pos);
-    }
   };
 
   const ambient = createAmbient(scene);
   const orbit = marble(meshOf(MARBLE), MARBLE.r);
-  const sea = water(meshOf(SEA), SEA.r);
+  const sea = water(meshOf(SEA), SEA.r, glow);
   const flicker = fire(meshOf(VOLCANO), VOLCANO.r, randomDir, volcano);
 
   const moveComet = (t, cometT, s) => {
