@@ -1,5 +1,7 @@
 # Planets
 
+Play it at https://sebbjf.github.io/planets/
+
 > **Fully experimental project.** Things break, change and disappear without notice.
 
 A small 3D platformer in the browser. You are a cube hopping between spherical planets, each with its own gravity, drawn with an SNES look (192x168 pixels, dithered colors).
