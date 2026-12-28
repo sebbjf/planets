@@ -1,6 +1,5 @@
 html, body { margin:0; height:100%; overflow:hidden; background:#000; color:#fff; touch-action:none; user-select:none; -webkit-user-select:none; font:13px/1.4 ui-monospace, Consolas, monospace }
 body { display:flex; align-items:center; justify-content:center }
-/* La imagen pequeña se estira a 4:3, como una SNES en un televisor */
 #screen { width:min(100vw, 133.333vh); aspect-ratio:4/3; image-rendering:pixelated }
 #jump, #stick, #rotate { display:none }
 #stick { position:fixed; width:100px; height:100px; margin:-50px; border:2px solid #fff6; border-radius:50%; pointer-events:none }

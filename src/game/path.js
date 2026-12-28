@@ -1,12 +1,8 @@
-// Recorridos de los cometas: un spline cúbico cerrado (la curvatura no da saltos) y un ritmo natural,
-// que frena en las curvas y en las paradas y se lanza en las rectas. Sin dibujo: se prueba con Node.
 import { CatmullRomCurve3, Vector3 } from 'three';
 
-/** Puntos, muy juntos, del spline cúbico cerrado que pasa por "knots". */
 export function spline(knots, samples = 600) {
   const n = knots.length, at = i => knots[(i + n) % n];
   const h = knots.map((p, i) => p.distanceTo(at(i + 1))), total = h.reduce((a, b) => a + b);
-  // Segundas derivadas M: sistema cíclico de diagonal dominante, sale iterando.
   const M = knots.map(() => new Vector3()), want = new Vector3();
   for (let pass = 0; pass < 60; pass++) {
     for (let i = 0; i < n; i++) {
@@ -27,14 +23,10 @@ export function spline(knots, samples = 600) {
 }
 
 const STEPS = 800;
-const GRIP = 26;               // aceleración lateral que aguanta: más = corre más en las curvas
-const SLOW = 0.6, FAST = 1.7;  // límites del ritmo, respecto a la velocidad de crucero
-const DOCK = [8, 55];          // a menos de [0] de una parada va a paso de parada; a partir de [1], suelto
+const GRIP = 26;
+const SLOW = 0.6, FAST = 1.7;
+const DOCK = [8, 55];
 
-/**
- * Ritmo sobre "path": cuánto lleva recorrido en cada instante. "stops": puntos donde pasa despacio.
- * Devuelve { period, at(t) -> distancia, speed(t) }.
- */
 export function pace(path, stops, cruise) {
   const length = path.getLength(), ds = length / STEPS;
   const points = Array.from({ length: STEPS }, (_, i) => path.getPointAt(i / STEPS));
@@ -49,7 +41,6 @@ export function pace(path, stops, cruise) {
     const top = cruise * (0.85 + (FAST - 0.85) * open * open * (3 - 2 * open));
     return Math.max(cruise * SLOW, Math.min(top, Math.sqrt(GRIP / Math.max(bend, 1e-6))));
   });
-  // Frena antes de llegar y acelera poco a poco: se promedia con los vecinos varias veces.
   for (let pass = 0; pass < 4; pass++) {
     speed = speed.map((_, i) => {
       let sum = 0;

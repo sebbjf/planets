@@ -1,4 +1,3 @@
-// Teclado, ratón y táctil reunidos en un solo objeto.
 export const input = { x: 0, y: 0, jumpHeld: false, jumpPressed: false, down: false, dragX: 0, dragY: 0, lastDrag: -Infinity };
 
 const keys = new Set();
@@ -11,7 +10,7 @@ const sync = () => {
   input.x = has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft') || touch.x;
   input.y = has('KeyW', 'ArrowUp') - has('KeyS', 'ArrowDown') || touch.y;
   input.jumpHeld = has('Space') || touch.jump;
-  input.down = has('ShiftLeft', 'ShiftRight'); // solo en modo vuelo
+  input.down = has('ShiftLeft', 'ShiftRight');
 };
 
 addEventListener('keydown', e => {
@@ -31,7 +30,6 @@ jump.addEventListener('pointerdown', e => {
 jump.addEventListener('pointerup', release);
 jump.addEventListener('pointercancel', release);
 
-// Táctil: mitad izquierda = joystick, mitad derecha = cámara. Ratón: arrastrar = cámara.
 const stick = document.getElementById('stick');
 addEventListener('pointerdown', e => {
   if (e.pointerType === 'touch' && e.clientX < innerWidth / 2 && stickId === null) {
@@ -66,7 +64,6 @@ addEventListener('pointerup', end);
 addEventListener('pointercancel', end);
 addEventListener('contextmenu', e => e.preventDefault());
 
-// Al cambiar de ventana no quedan teclas "pegadas".
 addEventListener('blur', () => {
   keys.clear(); touch.jump = false; touch.x = touch.y = 0;
   stickId = dragId = null; stick.hidden = true; sync();

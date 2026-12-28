@@ -2,9 +2,9 @@
   "name": "planets",
   "version": "1.0.0",
   "scripts": {
-    "test": "node test.mjs",
+    "test": "node tests/world.test.mjs",
     "dev": "vite --port 5190",
-    "movil": "vite --port 5190 --host",
+    "mobile": "vite --port 5190 --host",
     "build": "vite build"
   },
   "type": "module",

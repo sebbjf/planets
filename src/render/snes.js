@@ -1,4 +1,3 @@
-// Look SNES: se dibuja a 192x168 (algo menos que una SNES) y se reducen los colores con un patrón de puntos (dithering).
 import * as THREE from 'three';
 
 export const WIDTH = 192, HEIGHT = 168;

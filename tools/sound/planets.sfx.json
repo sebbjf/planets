@@ -75,7 +75,7 @@
     }
    ],
    "trim_db": -7,
-   "notes": "salto",
+   "notes": "jump",
    "vary": {
     "pitch_cents": 60,
     "time_pct": 6,
@@ -106,7 +106,7 @@
     }
    ],
    "trim_db": -13,
-   "notes": "pisada: verde",
+   "notes": "step: green",
    "vary": {
     "pitch_cents": 150,
     "cutoff_cents": 250,
@@ -149,7 +149,7 @@
     }
    ],
    "trim_db": -13,
-   "notes": "pisada: cromo",
+   "notes": "step: chrome",
    "vary": {
     "pitch_cents": 150,
     "cutoff_cents": 250,
@@ -192,7 +192,7 @@
     }
    ],
    "trim_db": -13,
-   "notes": "pisada: mármol y asteroide",
+   "notes": "step: marble and asteroid",
    "vary": {
     "pitch_cents": 150,
     "cutoff_cents": 250,
@@ -258,7 +258,7 @@
     }
    ],
    "trim_db": -13,
-   "notes": "pisada: mar",
+   "notes": "step: sea",
    "vary": {
     "pitch_cents": 150,
     "cutoff_cents": 250,
@@ -290,7 +290,7 @@
     }
    ],
    "trim_db": -13,
-   "notes": "pisada: volcán",
+   "notes": "step: volcano",
    "vary": {
     "pitch_cents": 150,
     "cutoff_cents": 250,
@@ -346,7 +346,7 @@
     }
    ],
    "trim_db": -13,
-   "notes": "pisada: donut",
+   "notes": "step: donut",
    "vary": {
     "pitch_cents": 150,
     "cutoff_cents": 250,
@@ -389,7 +389,7 @@
     }
    ],
    "trim_db": -13,
-   "notes": "pisada: neones",
+   "notes": "step: neons",
    "vary": {
     "pitch_cents": 150,
     "cutoff_cents": 250,
@@ -445,7 +445,7 @@
     }
    ],
    "trim_db": -9,
-   "notes": "aterrizaje suave",
+   "notes": "soft landing",
    "vary": {
     "pitch_cents": 60,
     "time_pct": 6,
@@ -510,7 +510,7 @@
     }
    ],
    "trim_db": -5,
-   "notes": "aterrizaje fuerte",
+   "notes": "hard landing",
    "vary": {
     "pitch_cents": 60,
     "time_pct": 6,
@@ -565,7 +565,7 @@
     }
    ],
    "trim_db": -9,
-   "notes": "pisas una plataforma de salida",
+   "notes": "stepping on a launch pad",
    "vary": {
     "pitch_cents": 60,
     "time_pct": 6,
@@ -659,7 +659,7 @@
     }
    ],
    "trim_db": -8,
-   "notes": "sales volando",
+   "notes": "you fly off",
    "vary": {
     "pitch_cents": 60,
     "time_pct": 6,
@@ -714,7 +714,7 @@
     }
    ],
    "trim_db": -8,
-   "notes": "agarras el cometa",
+   "notes": "grabbing the comet",
    "vary": {
     "pitch_cents": 20,
     "gain_db": 1
@@ -778,7 +778,7 @@
     }
    ],
    "trim_db": -9,
-   "notes": "sueltas el cometa",
+   "notes": "letting go of the comet",
    "vary": {
     "pitch_cents": 60,
     "time_pct": 6,
@@ -818,7 +818,7 @@
     }
    ],
    "trim_db": -11,
-   "notes": "vapor",
+   "notes": "steam",
    "vary": {
     "pitch_cents": 60,
     "time_pct": 6,
@@ -926,7 +926,7 @@
     }
    ],
    "trim_db": -1,
-   "notes": "explosión del volcán, choque de gemelas",
+   "notes": "volcano blast, twin clash",
    "vary": {
     "pitch_cents": 60,
     "time_pct": 6,
@@ -983,7 +983,7 @@
     }
    ],
    "trim_db": -6,
-   "notes": "temblor, se repite cada 0,1 s",
+   "notes": "rumble, repeats every 0.1 s",
    "vary": {
     "pitch_cents": 200,
     "cutoff_cents": 300,
@@ -1093,7 +1093,7 @@
     }
    ],
    "trim_db": 0,
-   "notes": "cañón, géiser, agujero blanco",
+   "notes": "cannon, geyser, white hole",
    "vary": {
     "pitch_cents": 60,
     "time_pct": 6,
@@ -1173,7 +1173,7 @@
     }
    ],
    "trim_db": -3,
-   "notes": "latido junto al agujero negro",
+   "notes": "heartbeat near the black hole",
    "vary": {
     "pitch_cents": 30,
     "gain_db": 1
@@ -1303,7 +1303,7 @@
     }
    ],
    "trim_db": -3,
-   "notes": "dentro del agujero de gusano (6 s)",
+   "notes": "inside the wormhole (6 s)",
    "vary": {
     "gain_db": 0
    },
@@ -1313,21 +1313,21 @@
  ],
  "flows": [
   {
-   "name": "salto y caída",
+   "name": "jump and fall",
    "sounds": [
     "jump",
     "land_soft"
    ]
   },
   {
-   "name": "cometa",
+   "name": "comet",
    "sounds": [
     "grab",
     "release"
    ]
   },
   {
-   "name": "despegue",
+   "name": "takeoff",
    "sounds": [
     "pad",
     "depart"

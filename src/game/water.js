@@ -1,12 +1,11 @@
-// Olas: ecuación de ondas sobre los vértices de una esfera. Sin dibujo, así se prueba con Node.
 import { IcosahedronGeometry, Vector3 } from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const DT = 1 / 60;
-const SPREAD = 0.12;   // velocidad de la onda: más = corre más (inestable por encima de ~1)
-const DAMPING = 0.985; // menos = las olas se apagan antes
-const REST = 0.002;    // empuje de vuelta al nivel del mar
-const LIMIT = 0.7;     // altura máxima de una ola
+const SPREAD = 0.12;
+const DAMPING = 0.985;
+const REST = 0.002;
+const LIMIT = 0.7;
 
 export function createSea(r, detail = 24) {
   let geometry = new IcosahedronGeometry(r, detail);
@@ -30,7 +29,6 @@ export function createSea(r, detail = 24) {
 
   return {
     geometry, dirs, height,
-    /** Golpe en la dirección "dir": hunde el agua en un círculo de radio "radius". */
     poke(dir, strength, radius) {
       const min = Math.cos(radius / r);
       for (let i = 0; i < n; i++) {

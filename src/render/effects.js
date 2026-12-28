@@ -1,14 +1,12 @@
-// Una "prueba técnica" por planeta. Solo dibujo: el suelo que pisas sigue siendo la esfera lisa.
 import * as THREE from 'three';
-import { createSea } from './water.js';
-import { BOOM, chance } from './world.js';
+import { createSea } from '../game/water.js';
+import { BOOM, chance } from '../game/world.js';
 
 const time = { value: 0 };
 const color = hex => ({ value: new THREE.Color(hex) });
 const UP = new THREE.Vector3(0, 1, 0);
-const SEA_LEVEL = -0.15; // un poco bajo el suelo, para que las olas no tapen el cubo
+const SEA_LEVEL = -0.15;
 
-// Ruido suave en 3D, compartido por los shaders.
 const NOISE = `
   float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
   float noise(vec3 p) {
@@ -30,7 +28,6 @@ const sphereShader = (uniforms, fragmentShader) => new THREE.ShaderMaterial({
   fragmentShader: `uniform float time; varying vec3 at, normalW; ${NOISE} ${fragmentShader}`,
 });
 
-/** Mar simulado: cae lluvia, y el cubo deja estela y salpica al aterrizar. */
 export function water(mesh, r) {
   const sea = createSea(r);
   const { geometry, dirs, height } = sea;
@@ -80,7 +77,6 @@ export function water(mesh, r) {
   return {
     draw,
     poke: sea.poke,
-    /** Un paso físico. "up" es la dirección del cubo si está en este planeta (si no, null). */
     step(dt, up, player) {
       if (up) {
         if (player.impact > 3) sea.poke(up, player.impact * 0.008, 1.8);
@@ -98,7 +94,6 @@ export function water(mesh, r) {
   };
 }
 
-// Mini luna: roca redonda con cráteres, del color de la luz que da.
 function moon(glow) {
   const geo = new THREE.IcosahedronGeometry(0.8, 2);
   const pos = geo.attributes.position, colors = [], base = new THREE.Color(glow);
@@ -113,10 +108,6 @@ function moon(glow) {
 const additive = (color, opacity) => new THREE.MeshBasicMaterial({ color, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
 const TRAIL = 36, ARC = 20, DEBRIS = 260;
 
-/**
- * Mármol con dos mini lunas: cada una arrastra una cinta de luz, enciende las vetas bajo ella y levanta ondas;
- * alrededor gira un cinturón de esquirlas que se iluminan a su paso, y cuando las dos se cruzan salta un arco.
- */
 export function marble(mesh, r) {
   const a = { value: new THREE.Vector3() }, b = { value: new THREE.Vector3() }, meet = { value: 0 };
   const warm = new THREE.Color(0xffa050), cold = new THREE.Color(0x40a0ff);
@@ -125,7 +116,6 @@ export function marble(mesh, r) {
   mesh.material = sphereShader({ a, b, meet, stone: color(0xe8e0f0), vein: color(0x60408c), warm: { value: warm }, cold: { value: cold } }, `
     uniform vec3 a, b, stone, vein, warm, cold;
     uniform float meet;
-    // Ondas que salen de debajo de una luna.
     float ripple(vec3 moon) {
       float d = acos(clamp(dot(normalW, moon), -1.0, 1.0));
       return smoothstep(0.75, 1.0, sin(d * 22.0 - time * 7.0)) * smoothstep(1.3, 0.1, d);
@@ -136,7 +126,6 @@ export function marble(mesh, r) {
       vec3 base = mix(vein, stone, smoothstep(0.0, 0.45, line));
       float wa = pow(max(dot(normalW, a), 0.0), 3.0), wb = pow(max(dot(normalW, b), 0.0), 3.0);
       vec3 c = base * (vec3(0.1) + 1.2 * warm * wa + 1.2 * cold * wb);
-      // Las vetas se encienden como si la piedra estuviera viva.
       float glow = 1.0 - smoothstep(0.0, 0.3, line);
       c += glow * (warm * smoothstep(0.35, 0.95, dot(normalW, a)) + cold * smoothstep(0.35, 0.95, dot(normalW, b))) * 1.1;
       c += (warm * ripple(a) + cold * ripple(b)) * 0.3;
@@ -153,21 +142,18 @@ export function marble(mesh, r) {
       halo.scale.setScalar(size);
       body.add(halo);
     }
-    // La cinta: cuentas de luz por donde acaba de pasar.
     const trail = new THREE.InstancedMesh(ball, additive(0xffffff, 0.55), TRAIL);
     for (let i = 0; i < TRAIL; i++) trail.setColorAt(i, tint.clone().multiplyScalar(1 - i / TRAIL));
-    trail.frustumCulled = false; // se recoloca cada fotograma
+    trail.frustumCulled = false;
     mesh.add(body, trail);
     const spin = (t, out) => {
       const angle = t * speed + phase;
       return out.set(Math.cos(angle), Math.sin(angle) * Math.sin(tilt), Math.sin(angle) * Math.cos(tilt));
     };
-    // Alto de la órbita: se estira y se encoge, pasando a ras del cielo.
     const high = t => r + 3.2 + 0.8 * Math.sin(t * 1.7 + phase);
     return { dir, tint, body, trail, spin, high, speed };
   });
 
-  // Cinturón de esquirlas, inclinado.
   const belt = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.16), new THREE.MeshBasicMaterial(), DEBRIS);
   const shards = Array.from({ length: DEBRIS }, (_, i) => ({
     a: chance(i + 0.1) * Math.PI * 2, far: r + 2.2 + 2.4 * chance(i + 0.2), lift: (chance(i + 0.3) - 0.5) * 0.9,
@@ -177,7 +163,6 @@ export function marble(mesh, r) {
   belt.frustumCulled = false;
   mesh.add(belt);
 
-  // El arco entre las dos cuando se cruzan.
   const sparks = Array.from({ length: ARC }, () => new THREE.Mesh(ball, additive(0xe0c8ff, 0.9)));
   mesh.add(...sparks);
 
@@ -212,7 +197,6 @@ export function marble(mesh, r) {
       dummy.rotation.set(0, 0, 0);
     });
     belt.instanceMatrix.needsUpdate = belt.instanceColor.needsUpdate = true;
-    // Cuanto más juntas, más fuerte el arco, y la piedra entera destella.
     const near = Math.min(1, Math.max(0, (a.value.dot(b.value) - 0.45) / 0.45));
     meet.value = near * near * (0.6 + 0.4 * Math.sin(t * 23));
     const [one, two] = orbits;
@@ -227,7 +211,6 @@ export function marble(mesh, r) {
   };
 }
 
-// Grietas que se abren al rojo donde va a reventar el suelo.
 function cracks(r) {
   return new THREE.Mesh(new THREE.SphereGeometry(r + 0.07, 48, 16, 0, Math.PI * 2, 0, BOOM.reach / r), new THREE.ShaderMaterial({
     uniforms: { time, heat: { value: 0 }, edge: { value: BOOM.reach / r }, seed: { value: 0 } },
@@ -237,12 +220,11 @@ function cracks(r) {
       uniform float time, heat, edge, seed; varying vec3 at; ${NOISE}
       void main() {
         float far = acos(clamp(normalize(at).y, -1.0, 1.0)) / edge + (noise(at * 1.7 + seed) - 0.5) * 0.7;
-        float open = smoothstep(heat * 1.1, heat * 0.3, far);             // se extienden desde el centro
+        float open = smoothstep(heat * 1.1, heat * 0.3, far);
         float line = 1.0 - smoothstep(0.0, 0.05 + 0.1 * heat, abs(noise(at * 1.6 + seed) - 0.5));
         float core = smoothstep(0.55, 0.0, far) * heat * heat;
         float pulse = 0.85 + 0.15 * noise(vec3(time * 6.0, at.x, at.z));
         vec3 c = mix(vec3(1.0, 0.35, 0.02), vec3(1.0, 0.95, 0.7), clamp(core + line * heat * 0.6, 0.0, 1.0));
-        // Alrededor de la grieta la roca se oscurece: se lee sobre la lava sin parecer una marca.
         float rock = open * (1.0 - line) * 0.55 * min(1.0, heat * 2.0);
         float lit = max(line * open, core) * pulse;
         gl_FragColor = vec4(mix(vec3(0.05, 0.0, 0.0), c, lit / max(lit + rock, 0.001)), max(lit, rock));
@@ -250,7 +232,6 @@ function cracks(r) {
   }));
 }
 
-// Una bocanada: forma irregular que se deshace en jirones al enfriarse.
 const puffGeometry = new THREE.IcosahedronGeometry(1, 3);
 function puff() {
   return new THREE.Mesh(puffGeometry, new THREE.ShaderMaterial({
@@ -298,15 +279,15 @@ function explosions(mesh, r, volcano) {
     slot.bits.visible = warning || on;
     for (const m of slot.balls) m.visible = on;
     if (!slot.ground.visible) return;
-    const near = warning ? 1 + since / BOOM.warn : 1 - since / BOOM.life; // calor del suelo, de 0 a 1
+    const near = warning ? 1 + since / BOOM.warn : 1 - since / BOOM.life;
     slot.ground.quaternion.setFromUnitVectors(UP, spot);
     slot.ground.material.uniforms.heat.value = near;
     slot.ground.material.uniforms.seed.value = id % 17;
     const pos = slot.bits.geometry.attributes.position;
     slot.bits.material.color.lerpColors(cold, hot, near);
     shards.forEach((dir, k) => {
-      out.copy(dir).multiplyScalar(0.7).add(spot).normalize(); // chorro hacia fuera, abierto en abanico
-      if (warning) { // antes de reventar, se escapan chispas sueltas cada vez más altas
+      out.copy(dir).multiplyScalar(0.7).add(spot).normalize();
+      if (warning) {
         const phase = (since * (1.5 + rand(k, 4)) + rand(k, 5) + 9) % 1;
         p.copy(spot).multiplyScalar(r + (k < near * 20 ? phase * near * 2 : -1)).addScaledVector(dir, phase * 0.8);
       } else {
@@ -319,7 +300,6 @@ function explosions(mesh, r, volcano) {
     pos.needsUpdate = true;
     if (!on) return;
     slot.balls.forEach((m, k) => {
-      // No salen todas a la vez: primero el fogonazo y después la columna de humo.
       const late = rand(k, 8), age = (since - late * late * 0.5) / (BOOM.life - 0.5);
       m.visible = age >= 0 && age < 1;
       if (!m.visible) return;
@@ -332,7 +312,6 @@ function explosions(mesh, r, volcano) {
   });
 }
 
-/** Fuego: brasas que hierven en el suelo, llamas que se retuercen, halo y brasas que suben. */
 export function fire(mesh, r, randomDir, volcano) {
   mesh.clear();
   mesh.geometry = new THREE.SphereGeometry(r, 64, 48);
@@ -399,7 +378,6 @@ export function fire(mesh, r, randomDir, volcano) {
   puff.setAttribute('phase', new THREE.InstancedBufferAttribute(phases, 1));
   mesh.add(flames);
 
-  // Brasas: cada una nace en el suelo, sube girando, se enfría y vuelve a empezar.
   const sparks = Array.from({ length: 50 }, randomDir);
   const geo = new THREE.BufferGeometry();
   const at = new THREE.BufferAttribute(new Float32Array(sparks.length * 3), 3);

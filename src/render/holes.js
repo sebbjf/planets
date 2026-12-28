@@ -1,14 +1,9 @@
-// Dibujo del agujero negro, el blanco y el túnel que los une.
 import * as THREE from 'three';
-import { HOLES } from './world.js';
+import { HOLES } from '../game/world.js';
 
 const time = { value: 0 };
-const BASE = 1.6; // tamaño al que están dibujados: luego se escalan hasta HOLES.rs
+const BASE = 1.6;
 
-// Lente gravitatoria: por cada píxel se sigue el rayo de luz hacia atrás por la métrica de Schwarzschild.
-// La sombra (2,6 veces el horizonte), el anillo de fotones y el disco doblado por encima salen solos.
-// Unidades: rs = 1 y c = 1.
-// ponytail: solo se curvan el disco y el horizonte; estrellas y planetas de detrás no. Haría falta dibujar la escena a un cubemap.
 const REACH = 7;
 function lens(hole, isBlack) {
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(REACH * HOLES.rs, 32, 24), new THREE.ShaderMaterial({
@@ -20,14 +15,11 @@ function lens(hole, isBlack) {
     vertexShader: `varying vec3 world; void main() { vec4 w = modelMatrix * vec4(position, 1.0); world = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
       uniform float time; uniform vec3 hole, axis; varying vec3 world;
-      // Luz del disco en "p". turn: momento angular del fotón alrededor del eje.
       vec3 glow(vec3 p, float r, float turn) {
-        float heat = pow(r, -0.75) * pow(1.0 - sqrt(IN / r), 0.25) / 0.214; // Shakura-Sunyaev, 1 en el máximo
-        // Doppler y corrimiento al rojo gravitatorio juntos: el lado que viene hacia ti brilla más y más azul.
+        float heat = pow(r, -0.75) * pow(1.0 - sqrt(IN / r), 0.25) / 0.214;
         float shift = sqrt(1.0 - 1.5 / r) / (1.0 - sqrt(0.5 / (r * r * r)) * turn);
         float t = heat * shift, ring = floor(r * 6.0);
         vec3 x = normalize(cross(axis, vec3(0.0, 0.0, 1.0))), y = cross(axis, x);
-        // Cada anillo gira a su velocidad de Kepler: los de dentro, más deprisa.
         float a = atan(dot(p, y), dot(p, x)) - time * SPIN * pow((ring + 0.5) / 6.0, -1.5);
         float streak = 0.65 + 0.35 * sin(a * 3.0 + ring * 2.4) * sin(a * 7.0 - ring * 5.0);
         vec3 tint = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.55, 0.2), smoothstep(0.5, 0.95, t));
@@ -37,7 +29,7 @@ function lens(hole, isBlack) {
       void main() {
         vec3 p = (cameraPosition - hole) / RS, d = normalize(world - cameraPosition);
         float b = dot(p, d), in2 = b * b - dot(p, p) + REACH * REACH;
-        if (dot(p, p) > REACH * REACH) p += d * (-b - sqrt(max(in2, 0.0))); // hasta la esfera, en línea recta
+        if (dot(p, p) > REACH * REACH) p += d * (-b - sqrt(max(in2, 0.0)));
         vec3 h = cross(p, d), light = vec3(0.0);
         float h2 = dot(h, h), turn = -dot(h, axis), solid = 0.0;
         for (int i = 0; i < 120; i++) {
@@ -48,7 +40,7 @@ function lens(hole, isBlack) {
           d -= 1.5 * h2 * p / (r * r * r * r * r) * ds;
           vec3 q = p + d * ds;
           float u = dot(p, axis), w = dot(q, axis);
-          if (BLACK == 1 && u * w < 0.0) { // cruza el plano del disco
+          if (BLACK == 1 && u * w < 0.0) {
             vec3 hit = mix(p, q, u / (u - w));
             float rr = length(hit);
             if (rr > IN && rr < OUT) {
@@ -63,11 +55,10 @@ function lens(hole, isBlack) {
     side: THREE.BackSide, transparent: true, depthWrite: false, premultipliedAlpha: true,
   }));
   mesh.position.copy(hole);
-  mesh.renderOrder = 1; // tapa lo que queda detrás de la sombra
+  mesh.renderOrder = 1;
   return mesh;
 }
 
-// out: la misma tormenta al revés y en frío, para el blanco, que lo escupe todo.
 function chaos(out) {
   const group = new THREE.Group();
   const N = 420, JET = 160;
@@ -90,8 +81,7 @@ function chaos(out) {
     const at = fall.attributes.position, hue = fall.attributes.color;
     for (let i = 0; i < N; i++) {
       const age = (t * (0.18 + 0.4 * rand(i, 1)) + rand(i, 2)) % 1;
-      // La cabeza va por delante y la cola se queda: cuanto más cerca, más se estira.
-      const head = (age + 1) % 1; // con el reloj al revés el resto sale negativo
+      const head = (age + 1) % 1;
       [head, Math.max(0, head - 0.012 - 0.03 * head ** 3)].forEach((u, end) => {
         const r = BASE * (1 + 6 * (1 - u * u)), a = rand(i, 3) * 6.283 + u * u * u * 16;
         const lift = (rand(i, 4) - 0.5) * 5 * (1 - u) ** 2 + Math.sin(a * 3 + i) * 0.25 * (1 - u);
@@ -112,13 +102,11 @@ function chaos(out) {
   return { group, update };
 }
 
-// Ondas de choque del blanco: esferas que revientan hacia fuera una detrás de otra.
 function shockwaves() {
   const group = new THREE.Group();
   const geo = new THREE.SphereGeometry(1, 32, 20);
   const waves = [0, 1, 2].map(() => new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xa0d0ff, transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending })));
   group.add(...waves);
-  // Espinas de luz que cambian de largo a sacudidas.
   const spikes = Array.from({ length: 40 }, () => {
     const m = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1, 4).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3().randomDirection());
@@ -144,17 +132,15 @@ export function createHoles(scene) {
     group.scale.setScalar(big);
     scene.add(group);
   }
-  for (const [{ group }] of effects.slice(0, 2)) group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), HOLES.axis); // en el plano del disco
+  for (const [{ group }] of effects.slice(0, 2)) group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), HOLES.axis);
   scene.add(lens(HOLES.black, true), lens(HOLES.white, false));
 
-  // Túnel: ocupa toda la pantalla mientras estás dentro.
   const tunnel = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     uniforms: { time, progress: { value: 0 } },
     vertexShader: `varying vec2 at; void main() { at = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: `
       uniform float time, progress; varying vec2 at;
       float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
-      // Rayos que salen del centro: cada sector del círculo lleva su propio trazo, cada vez más rápido.
       float streaks(float r, float a, float sectors, float seed) {
         float cell = floor(a / 6.28318 * sectors), h = hash(cell + seed);
         float head = pow(fract(h * 7.0 + time * (0.7 + h) + progress * progress * 3.0), 2.0) * 1.9;
@@ -164,27 +150,24 @@ export function createHoles(scene) {
       }
       void main() {
         vec2 p = at * vec2(1.333, 1.0);
-        p += 0.04 * progress * vec2(sin(time * 53.0), cos(time * 41.0)); // todo tiembla
+        p += 0.04 * progress * vec2(sin(time * 53.0), cos(time * 41.0));
         float r = length(p), a = atan(p.y, p.x) + 3.14159 + progress * progress * 2.5 * (1.0 - r);
         vec3 c = vec3(0.0);
         for (int i = 0; i < 3; i++) {
           float f = float(i), n = 60.0 + f * 47.0;
-          // Cada color a una distancia un poco distinta: la luz se descompone.
           vec3 light = vec3(streaks(r * 0.96, a, n, f * 9.0), streaks(r, a, n, f * 9.0), streaks(r * 1.04, a, n, f * 9.0));
           c += light * mix(vec3(1.0, 0.6, 0.3), vec3(0.6, 0.8, 1.0), f * 0.5);
         }
         c *= smoothstep(0.02, 0.3, r);
-        // Las paredes del túnel: aros de luz que vienen hacia ti, cada vez más deprisa.
         float deep = 0.4 / max(r, 0.05) + time * 1.5 + progress * progress * 9.0;
         float ribs = pow(0.5 + 0.5 * sin(deep * 7.0 + sin(a * 3.0 + deep)), 4.0);
         c += mix(vec3(0.8, 0.35, 0.15), vec3(0.35, 0.55, 1.0), 0.5 + 0.5 * sin(deep * 1.3)) * ribs * smoothstep(0.08, 0.8, r);
-        // La salida: una luz al fondo desde el principio, que crece, te alcanza y lo deja todo blanco.
         float mouth = 0.04 + 0.12 * progress + 2.4 * pow(smoothstep(0.65, 0.99, progress), 3.0);
         c += vec3(0.9, 0.95, 1.0) * (1.0 - smoothstep(mouth * 0.5, mouth * 1.6, r + 0.03 * sin(a * 9.0 + time * 20.0) * mouth));
         c = mix(c, vec3(1.0), smoothstep(0.91, 0.98, progress));
         gl_FragColor = vec4(c, 1.0);
       }`,
-    depthTest: false, depthWrite: false, transparent: true, // para pintarse encima de discos y halos
+    depthTest: false, depthWrite: false, transparent: true,
   }));
   tunnel.frustumCulled = false;
   tunnel.renderOrder = 10;

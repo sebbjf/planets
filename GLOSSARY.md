@@ -1,35 +1,35 @@
 # Planets
 
-Juego de plataformas en 3D sobre planetas esféricos, cada uno con su gravedad, con aspecto de SNES.
+A 3D platformer on spherical planets, each with its own gravity, with an SNES look.
 
 ## Language
 
-**Sombra**:
-El círculo oscuro en el suelo bajo el cubo, que indica dónde vas a caer.
+**Shadow**:
+The dark circle on the ground under the cube, showing where you will land.
 
-**Noche**:
-El lado de un planeta al que no llega el sol.
-_Avoid_: sombra, lado en sombra
+**Night**:
+The side of a planet the sun does not reach.
+_Avoid_: shadow, shaded side
 
-**Parada**:
-El lugar de un planeta donde esperas y saltas para engancharte al cometa. El cometa pasa sin frenar.
-_Avoid_: aro (es solo su dibujo), estación
+**Stop**:
+The spot on a planet where you wait and jump to catch the comet. The comet passes by without slowing to a halt.
+_Avoid_: ring (only its drawing), station
 
-**Deriva**:
-El cruce flotando de un planeta a un vecino lejano, al saltar alto teniéndolo encima.
+**Drift**:
+Floating across from one planet to a distant neighbour, by jumping high while it is above you.
 
-**Asteroide**:
-La roca que va y viene entre el planeta de salida y el azul, y te lleva encima.
+**Asteroid**:
+The rock that travels back and forth between the starting planet and the blue one, carrying you on top.
 
-**Cañón**:
-El pequeño sol dorado que, si saltas dentro, te convierte en luz y te dispara a otro planeta: une el marrón con el azul, y el verde con el neón rosa.
+**Cannon**:
+The small golden sun that turns you into light when you jump into it and fires you at another planet: it links the brown one with the blue one, and the green one with the pink neon.
 
-**Neón**:
-Las dos bolas encendidas que giran a lo loco una alrededor de la otra, a trompicones y volteando la órbita; se llega con el cañón del planeta verde.
+**Neon**:
+The two glowing balls that orbit each other wildly, in jolts, with the orbit tumbling; reached through the cannon on the green planet.
 
-**Surtidor**:
-El chorro con el que el mar del azul sube cada poco hasta el volcán y deja una costra negra. Donde cae, el vapor te lanza.
+**Spout**:
+The jet that the blue planet's sea shoots up to the volcano every so often, leaving a black crust. Where it lands, the steam launches you.
 
-**Vapor**:
-Lo que revienta donde se tocan agua y fuego: bajo el surtidor y donde las rocas del volcán entran en el mar. Lanza al que pilla encima.
-_Avoid_: géiser
+**Steam**:
+What bursts where water and fire touch: under the spout and where volcano rocks hit the sea. It launches whoever is on top.
+_Avoid_: geyser

@@ -1,24 +1,20 @@
-// Lo que se ve: planetas, cubo, sombra, cometa y estrellas de fondo. draw() dibuja un fotograma a partir del estado del juego.
 import * as THREE from 'three';
-import { CANNONS, COMETS, PLANETS, GREEN, CHROME, MARBLE, SEA, VOLCANO, ROUTES, TUNE, muzzle, center, cometPos, upOf, wheelTurn, NEON, CLASH, BINARY } from './world.js';
+import { CANNONS, COMETS, PLANETS, GREEN, CHROME, MARBLE, SEA, VOLCANO, ROUTES, TUNE, muzzle, center, cometPos, upOf, wheelTurn, NEON, CLASH, BINARY } from '../game/world.js';
 import { water, marble, fire, tick } from './effects.js';
 import { createHoles } from './holes.js';
 import { createTide } from './tide.js';
 import { createAmbient } from './ambient.js';
-import { cubePose, pullOf, shadowShows } from './pose.js';
+import { cubePose, pullOf, shadowShows } from '../game/pose.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
-// Números "al azar" que salen igual en cada partida.
 let seed = 7;
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const randomDir = () => new THREE.Vector3().setFromSphericalCoords(1, Math.acos(2 * random() - 1), random() * Math.PI * 2);
-// Luz por escalones (sombra, media y plena): se lee bien con tan pocos píxeles y colores.
 const steps = new THREE.DataTexture(new Uint8Array([50, 120, 255]), 3, 1, THREE.RedFormat);
 steps.needsUpdate = true;
 const material = params => new THREE.MeshToonMaterial({ ...params, gradientMap: steps });
 const lambert = color => material({ color });
 
-// Lo que refleja el cromo además de los planetas: un cielo suave con dos brillos, como en un estudio.
 function skyDome() {
   const geo = new THREE.SphereGeometry(500, 64, 48);
   const [floor, horizon, zenith, sun, fill] = [0x080818, 0x7080b8, 0x181840, 0xfff0d0, 0x5ff0ff].map(c => new THREE.Color(c));
@@ -37,8 +33,6 @@ function skyDome() {
   return dome;
 }
 
-// El cubo en el cromo no puede salir del mapa de entorno (se toma desde el centro del planeta y, tan cerca,
-// queda descolocado): cada píxel lanza su rayo reflejado contra la caja del jugador.
 function mirrorPlayer(material) {
   const uniforms = { toPlayer: { value: new THREE.Matrix4() }, playerColor: { value: new THREE.Color() } };
   material.onBeforeCompile = shader => {
@@ -57,15 +51,14 @@ function mirrorPlayer(material) {
         if (near > 0.0 && near < far) {
           vec3 p = o + d * near;
           bool eye = p.z > 0.499 && abs(abs(p.x) - 0.2) < 0.08 && abs(p.y - 0.12) < 0.14;
-          float side = p.y > 0.499 ? 1.1 : abs(p.z) > 0.499 ? 0.95 : 0.8; // cada cara, un tono
-          outgoingLight = mix(outgoingLight, eye ? vec3(0.006) : playerColor * side, 0.85); // algo de cielo: que se lea como reflejo
+          float side = p.y > 0.499 ? 1.1 : abs(p.z) > 0.499 ? 0.95 : 0.8;
+          outgoingLight = mix(outgoingLight, eye ? vec3(0.006) : playerColor * side, 0.85);
         }
       }`);
   };
   return uniforms;
 }
 
-// Matas del planeta verde, lejos del polo norte (la salida). No chocan y no pasan de 0.6 de alto.
 function bushes(r) {
   const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.35, 0), lambert(0x2f7040), 40);
   const m = new THREE.Object3D();
@@ -81,7 +74,6 @@ function bushes(r) {
   return mesh;
 }
 
-// Neón: núcleo casi negro, malla encendida y halo.
 function neonBall({ pos, r, color }) {
   const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(r - 0.05, 4),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.12) }));
@@ -90,7 +82,7 @@ function neonBall({ pos, r, color }) {
     new THREE.MeshBasicMaterial({ color, opacity, transparent: true, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
   const aura = halo(2, 0.07);
   mesh.add(tubes, halo(1.15, 0.35), halo(1.45, 0.12), aura);
-  mesh.userData.aura = aura; // late
+  mesh.userData.aura = aura;
   mesh.position.copy(pos);
   return mesh;
 }
@@ -105,17 +97,16 @@ function planet(p) {
     const c = base.clone().multiplyScalar(0.75 + random() * 0.4);
     for (let i = 0; i < 3; i++) colors.push(c.r, c.g, c.b);
   }
-  geo.computeVertexNormals(); // una normal por cara: facetas
+  geo.computeVertexNormals();
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   const mesh = new THREE.Mesh(geo, material({ vertexColors: true }));
   mesh.position.copy(pos);
 
-  // Rocas de adorno (no chocan): dan referencia de que te estás moviendo.
   const rock = new THREE.OctahedronGeometry(0.3), stone = lambert(base.clone().multiplyScalar(0.45));
   for (let i = 0; i < (ring ? 40 : r * 2); i++) {
     const m = new THREE.Mesh(rock, stone);
     const dir = randomDir();
-    if (ring) { // sobre el tubo: desde un punto del anillo, hacia fuera
+    if (ring) {
       const on = center({ pos: new THREE.Vector3(), ring, axis }, randomDir());
       dir.copy(on).normalize().applyAxisAngle(new THREE.Vector3().crossVectors(axis, on).normalize(), random() * Math.PI * 2);
       m.position.copy(on).addScaledVector(dir, r);
@@ -128,7 +119,6 @@ function planet(p) {
   return mesh;
 }
 
-// Polvo: discos planos reutilizados. Encogen y se oscurecen a saltos, sin transparencias.
 const DUST = { pool: 24, life: 0.4, speed: 4.5, sizes: [1, 0.75, 0.4], colors: [0xe8e0d0, 0xb0a8a0, 0x706870] };
 
 function createDust(scene) {
@@ -144,7 +134,6 @@ function createDust(scene) {
   let next = 0;
 
   return {
-    // "count" nubes en el suelo bajo "pos", repartidas en círculo sobre la tangente del planeta.
     puff(pos, up, count) {
       side.set(up.y, -up.x, 0);
       if (side.lengthSq() < 0.01) side.set(0, up.z, -up.y);
@@ -170,14 +159,12 @@ function createDust(scene) {
         p.mesh.scale.setScalar(DUST.sizes[frame]);
         p.mesh.position.addScaledVector(p.vel, dt);
         p.vel.multiplyScalar(Math.exp(-6 * dt));
-        p.mesh.quaternion.copy(camera.quaternion); // siempre de cara a la cámara
+        p.mesh.quaternion.copy(camera.quaternion);
       }
     },
   };
 }
 
-// Puentes: en cada extremo de un salto, unas luciérnagas del color del destino que suben despacio desde donde lo
-// tienes encima. Pisándolo se avivan y se juntan en un hilo hacia él: desde ahí, salto largo y llegas.
 const PAD = { motes: 9, rise: 3, lit: 8, speed: 0.12, hurry: 4, near: 2.5 };
 
 function createBridges(scene) {
@@ -193,7 +180,6 @@ function createBridges(scene) {
   });
   const out = new THREE.Vector3();
 
-  /** Devuelve true el fotograma en que pisas uno. */
   return (t, dt, s) => {
     let entered = false;
     for (const pad of pads) {
@@ -204,11 +190,10 @@ function createBridges(scene) {
       const on = s.grounded && s.planet === from && pad.base.position.distanceTo(s.pos) < PAD.near;
       entered ||= on && !pad.on;
       pad.on = on;
-      pad.glow += ((on ? 1 : 0) - pad.glow) * (1 - Math.exp(-4 * dt)); // se aviva y se apaga poco a poco
+      pad.glow += ((on ? 1 : 0) - pad.glow) * (1 - Math.exp(-4 * dt));
       pad.phase += dt * PAD.speed * (1 + (PAD.hurry - 1) * pad.glow);
       const rise = PAD.rise + (PAD.lit - PAD.rise) * pad.glow;
       pad.motes.forEach((m, i) => {
-        // Repartidas por el suelo con el ángulo áureo; cada una nace, crece y se apaga al subir.
         const k = (pad.phase + i / PAD.motes) % 1, a = i * 2.4 + t * 0.4;
         const wide = (0.4 + 1.2 * ((i * 0.618) % 1)) * (1 - pad.glow * k);
         m.position.set(Math.cos(a) * wide, 0.2 + k * rise, Math.sin(a) * wide);
@@ -222,33 +207,30 @@ function createBridges(scene) {
 
 export function createScene(volcano, render) {
   const scene = new THREE.Scene();
-  // Sol cálido y relleno frío: la sombra queda azul violácea, nunca negra.
   const sun = new THREE.DirectionalLight(0xffdfae, 2);
   sun.position.set(1, 2, 1.5);
   scene.add(sun, new THREE.HemisphereLight(0x8090e8, 0x8a70e0, 0.9));
-  const glow = new THREE.PointLight(0x5ff0ff, 40, 16, 1); // la luz del cometa
+  const glow = new THREE.PointLight(0x5ff0ff, 40, 16, 1);
   const meshes = PLANETS.map(planet);
   scene.add(...meshes);
 
   const sky = new THREE.Color(0x060613), dome = skyDome();
   scene.background = sky;
   scene.add(dome);
-  // El planeta cromado refleja lo que le rodea; los demás están en effects.js.
   const meshOf = p => meshes[PLANETS.indexOf(p)];
   const chrome = meshOf(CHROME);
   const cube = new THREE.WebGLCubeRenderTarget(128);
   const mirror = new THREE.CubeCamera(0.1, 1000, cube);
   mirror.position.copy(CHROME.pos);
-  chrome.clear(); // sin rocas: parecían manchas en el espejo
+  chrome.clear();
   chrome.geometry = new THREE.SphereGeometry(CHROME.r, 48, 32);
   chrome.material = new THREE.MeshBasicMaterial({ color: 0xd8d8f0, envMap: cube.texture });
   const mirrored = mirrorPlayer(chrome.material);
-  // Se redibuja cada fotograma. El cubo no entra: lo pinta mirrorPlayer.
   const reflect = renderer => {
     player.updateMatrixWorld();
     mirrored.toPlayer.value.copy(player.matrixWorld).invert();
     mirrored.playerColor.value.copy(player.material.color);
-    const seen = shadow.visible, cubed = player.visible; // lo decide quien dibuja: aquí solo se esconde para el reflejo
+    const seen = shadow.visible, cubed = player.visible;
     chrome.visible = player.visible = shadow.visible = false;
     dome.visible = true;
     ambient.far.visible = false;
@@ -267,18 +249,17 @@ export function createScene(volcano, render) {
   const starGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(stars, 3));
   scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0x5c5c6c, size: 1, sizeAttenuation: false })));
 
-  const player = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1, 1, 14, 1), material({ color: 0xf2d14b, emissive: 0x80701c })); // en tiras: para estirarlo. Luz propia: en sombra no se ve marrón
+  const player = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1, 1, 14, 1), material({ color: 0xf2d14b, emissive: 0x80701c }));
   const eye = new THREE.BoxGeometry(0.16, 0.28, 0.06), black = new THREE.MeshBasicMaterial({ color: 0x111111 });
   for (const x of [-0.2, 0.2]) {
     const m = new THREE.Mesh(eye, black);
-    m.position.set(x, 0.12, 0.5); // la cara mira a +Z
+    m.position.set(x, 0.12, 0.5);
     player.add(m);
   }
 
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.6, 12),
     new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.45, depthWrite: false }));
 
-  // Cometa: núcleo blanco con dos capas de halo, cola continua que se afina y chispas que se desprenden.
   const halo = (color, opacity) => new THREE.MeshBasicMaterial({ color, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
   const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.8, 0), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   head.add(new THREE.Mesh(new THREE.IcosahedronGeometry(1.25, 1), halo(0x5ff0ff, 0.35)),
@@ -286,13 +267,12 @@ export function createScene(volcano, render) {
   const tail = [];
   const bit = new THREE.OctahedronGeometry(0.5);
   const near = new THREE.Color(0xc8ffff), far = new THREE.Color(0x3350c0);
-  for (let back = 0.5; back <= TUNE.tail; back += 0.3) { // juntos: sin huecos entre trozos
+  for (let back = 0.5; back <= TUNE.tail; back += 0.3) {
     const k = back / TUNE.tail;
     const m = new THREE.Mesh(bit, new THREE.MeshBasicMaterial({ color: near.clone().lerp(far, k) }));
     tail.push([m, back, 1.5 - k]);
     scene.add(m);
   }
-  // Math.random y no random(): la semilla coloca las rocas y el fuego, y no deben moverse.
   const speck = new THREE.BoxGeometry(0.22, 0.22, 0.22), pale = new THREE.MeshBasicMaterial({ color: 0x8ff0ff });
   const sparks = Array.from({ length: 24 }, (_, i) => {
     const m = new THREE.Mesh(speck, pale);
@@ -300,7 +280,6 @@ export function createScene(volcano, render) {
     return [m, i / 24, new THREE.Vector3().randomDirection().multiplyScalar(0.6 + Math.random())];
   });
   scene.add(player, shadow, head, glow);
-  // El segundo cometa: las mismas piezas, copiadas.
   const comets = COMETS.map((_, line) => {
     if (!line) return { head, tail, sparks };
     const copy = list => list.map(([m, ...rest]) => [m.clone(), ...rest]);
@@ -309,9 +288,8 @@ export function createScene(volcano, render) {
     return twin;
   });
 
-  // Aros que marcan dónde pasa el cometa. Se agrandan cuando se acerca.
   const stopRings = [], at = new THREE.Vector3();
-  const hoops = new THREE.Group(); // giran con la rueda, alrededor del mármol
+  const hoops = new THREE.Group();
   hoops.position.copy(MARBLE.pos);
   scene.add(hoops);
   COMETS.forEach(({ stops, turns }, line) => {
@@ -328,7 +306,6 @@ export function createScene(volcano, render) {
     }
   });
 
-  // Cañones: un sol pequeño de luz dorada que flota donde saltas, con destellos que le dan vueltas.
   const ball = new THREE.IcosahedronGeometry(1, 1), glint = new THREE.OctahedronGeometry(0.16);
   const goldCore = new THREE.MeshBasicMaterial({ color: 0xfff2b0 }), goldHalo = halo(0xffc428, 0.45), goldFar = halo(0xff9a10, 0.2);
   const sunlet = () => {
@@ -349,7 +326,6 @@ export function createScene(volcano, render) {
   };
   const cannons = CANNONS.map(sunlet);
 
-  // Estelas de neón: cada bola va dejando cuentas por donde acaba de pasar. Se lee: dos partículas girando.
   const wakes = NEON.map(p => {
     const paint = halo(p.color, 0.22);
     const beads = Array.from({ length: 30 }, (_, i) => {
@@ -361,7 +337,6 @@ export function createScene(volcano, render) {
     });
     return { p, beads };
   });
-  // Y se hablan: motas que saltan de una a otra haciendo eses, más gordas y movidas cuanto más cerca están.
   const spark = halo(0xc8b0ff, 0.8), across = new THREE.Vector3(), wave = new THREE.Vector3();
   const arcs = Array.from({ length: 28 }, () => {
     const m = new THREE.Mesh(glint, spark);
@@ -375,16 +350,14 @@ export function createScene(volcano, render) {
     across.divideScalar(d);
     arcs.forEach((m, i) => {
       const k = (t * 0.9 + i / arcs.length) % 1, back = i % 2;
-      const along = a.r + (back ? 1 - k : k) * (d - a.r - b.r); // de superficie a superficie
-      wave.randomDirection().multiplyScalar(0.3 * near); // chisporrotean
+      const along = a.r + (back ? 1 - k : k) * (d - a.r - b.r);
+      wave.randomDirection().multiplyScalar(0.3 * near);
       m.position.set(Math.cos(i * 2.4 + t * 5), Math.sin(i * 2.4 + t * 5), Math.cos(i + t * 3)).cross(across)
         .multiplyScalar(Math.sin(Math.PI * k) * (1 + 2 * near)).add(wave).add(a.pos).addScaledVector(across, along);
       m.scale.setScalar(2.2 + 2.5 * near * Math.sin(Math.PI * k));
     });
   };
-  // Ondas de choque: solo cuando las dos casi se rozan, revientan desde el punto medio con los dos colores
-  // revueltos. Solo se les ve el borde, así que se leen como aros desde cualquier lado.
-  const LAST = 1.3; // segundos que dura cada onda
+  const LAST = 1.3;
   const shell = new THREE.SphereGeometry(1, 48, 32), clash = { value: 0 };
   const waves = [0, 1, 2].map(i => {
     const mesh = new THREE.Mesh(shell, new THREE.ShaderMaterial({
@@ -401,13 +374,12 @@ export function createScene(volcano, render) {
     scene.add(mesh);
     return { mesh, delay: i * 0.18 };
   });
-  // En el choque, un fogonazo en medio. Y antes, rayos de una a otra que se avivan al acercarse.
   const flash = new THREE.Mesh(shell, halo(0xffffff, 0));
   scene.add(flash);
   const bolts = [NEON[0].color, 0xffffff, NEON[1].color].map(color => {
     const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(16 * 3), 3));
     const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color }));
-    line.frustumCulled = false; // se redibuja sin parar: su caja envolvente no vale
+    line.frustumCulled = false;
     scene.add(line);
     return line;
   });
@@ -415,7 +387,7 @@ export function createScene(volcano, render) {
   let zapped = 0;
   const zap = (t, a, b) => {
     const d = dir.subVectors(b.pos, a.pos).length(), power = THREE.MathUtils.clamp((19 - d) / (19 - CLASH), 0, 1);
-    for (const line of bolts) line.visible = power > 0 && Math.random() < 0.3 + 0.7 * power; // chisporrotean
+    for (const line of bolts) line.visible = power > 0 && Math.random() < 0.3 + 0.7 * power;
     if (t - zapped < 0.05 || power === 0) return;
     zapped = t;
     dir.divideScalar(d);
@@ -431,12 +403,10 @@ export function createScene(volcano, render) {
     }
   };
   let hit = -Infinity, close = false;
-  // Nebulosa: un remolino de dos brazos, uno del color de cada bola, que envuelve a las dos y gira muy despacio.
-  // Es lo que se ve de lejos; al acercarte se aclara para no taparlas.
   const soft = document.createElement('canvas');
   soft.width = soft.height = 64;
   const pen = soft.getContext('2d');
-  for (let i = 0; i < 70; i++) { // a brochazos desiguales: un jirón, no una bola
+  for (let i = 0; i < 70; i++) {
     const a = random() * Math.PI * 2, far = 22 * random(), x = 32 + Math.cos(a) * far, y = 32 + Math.sin(a) * far * 0.6;
     const wide = 4 + 6 * random(), dab = pen.createRadialGradient(x, y, 0, x, y, wide);
     dab.addColorStop(0, 'rgba(255,255,255,0.22)');
@@ -447,14 +417,12 @@ export function createScene(volcano, render) {
   const wisp = new THREE.CanvasTexture(soft), nebula = new THREE.Group();
   nebula.position.copy(BINARY.center);
   scene.add(nebula);
-  nebula.rotation.x = 0.4; // el disco, algo ladeado
-  // Un punto del brazo "arm" (0 o 1) a la fracción "k" del centro (0) a la punta (1), desparramado "loose".
+  nebula.rotation.x = 0.4;
   const onArm = (arm, k, loose, out = new THREE.Vector3()) => {
     const a = arm * Math.PI + k * 4.2, far = 7 + 34 * k;
     return out.set(Math.cos(a) * far, 0, Math.sin(a) * far)
       .addScaledVector(randomDir(), loose * (2 + 7 * k) * random()).multiply(new THREE.Vector3(1, 0.55, 1));
   };
-  // Cuerpo: jirones suaves a lo largo de los brazos, que pasan del color de su bola a violeta hacia fuera.
   const violet = new THREE.Color(0x4a3090);
   const tints = [];
   NEON.forEach((p, arm) => [0.1, 0.45, 0.85].forEach(k => {
@@ -468,7 +436,6 @@ export function createScene(volcano, render) {
       nebula.add(puff);
     }
   }));
-  // Y polvo de estrellas: motas fijas, apretadas en los brazos y claras junto al centro.
   const specks = [], hues = [], white = new THREE.Color(0xfff0e0);
   for (let i = 0; i < 900; i++) {
     const arm = i % 2, k = random() ** 1.3;
@@ -485,10 +452,9 @@ export function createScene(volcano, render) {
     if (near && !close) hit = t;
     close = near;
     clash.value = t;
-    // De lejos no se ve: entera a menos de 35 del choque y nada a partir de 90, donde queda la nebulosa.
     const seen = THREE.MathUtils.clamp((90 - eye.distanceTo(BINARY.center)) / 55, 0, 1);
-    nebula.rotation.y = -t * 0.04; // las puntas quedan atrás
-    for (const paint of tints) paint.opacity = (0.1 - 0.06 * seen) * (1 + 0.15 * Math.sin(t * 0.7)); // respira
+    nebula.rotation.y = -t * 0.04;
+    for (const paint of tints) paint.opacity = (0.1 - 0.06 * seen) * (1 + 0.15 * Math.sin(t * 0.7));
     shimmer.opacity = 0.6 - 0.35 * seen;
     zap(t, a, b);
     const bang = Math.max(0, 1 - (t - hit) / 0.45);
@@ -496,13 +462,13 @@ export function createScene(volcano, render) {
     flash.position.lerpVectors(a.pos, b.pos, 0.5);
     flash.scale.setScalar(1.5 + 7 * (1 - bang));
     flash.material.opacity = 0.9 * bang * bang * seen;
-    for (const p of NEON) meshes[PLANETS.indexOf(p)].userData.aura.scale.multiplyScalar(1 + 0.5 * bang); // se hinchan
+    for (const p of NEON) meshes[PLANETS.indexOf(p)].userData.aura.scale.multiplyScalar(1 + 0.5 * bang);
     for (const { mesh, delay } of waves) {
       const age = (t - hit - delay) / LAST;
       mesh.visible = age >= 0 && age < 1;
       if (!mesh.visible) continue;
       mesh.position.lerpVectors(a.pos, b.pos, 0.5);
-      mesh.scale.setScalar(3 + 25 * (1 - (1 - age) ** 2)); // sale de golpe y se frena
+      mesh.scale.setScalar(3 + 25 * (1 - (1 - age) ** 2));
       mesh.material.uniforms.fade.value = (1 - age) * seen;
     }
   };
@@ -514,7 +480,7 @@ export function createScene(volcano, render) {
     if (t - dropped < 0.03) return;
     dropped = t;
     for (const { p, beads } of wakes) {
-      const other = NEON[p === NEON[0] ? 1 : 0].pos; // cada estela se curva hacia la otra bola
+      const other = NEON[p === NEON[0] ? 1 : 0].pos;
       for (let i = beads.length - 1; i > 0; i--) beads[i].position.copy(beads[i - 1].position).lerp(other, 0.008);
       beads[0].position.copy(p.pos);
     }
@@ -527,7 +493,7 @@ export function createScene(volcano, render) {
 
   const moveComet = (t, cometT, s) => {
     tick(t);
-    meshes.forEach((m, i) => { // orbitan; el donut, además, se inclina con la rueda
+    meshes.forEach((m, i) => {
       m.position.copy(PLANETS[i].pos);
       if (PLANETS[i].ring) m.quaternion.copy(wheelTurn);
     });
@@ -537,26 +503,26 @@ export function createScene(volcano, render) {
       const [from] = CANNONS[i], out = muzzle(CANNONS[i]).sub(from.pos).normalize();
       base.quaternion.setFromUnitVectors(UP, out);
       base.position.copy(from.pos).addScaledVector(out, from.r);
-      heart.position.y = spin.position.y = 1.3 + 0.15 * Math.sin(t * 2 + i); // flota
-      heart.scale.setScalar(1 + 0.08 * Math.sin(t * 6 + i)); // late
+      heart.position.y = spin.position.y = 1.3 + 0.15 * Math.sin(t * 2 + i);
+      heart.scale.setScalar(1 + 0.08 * Math.sin(t * 6 + i));
       spin.rotation.y = t * 1.5;
     });
     mirror.position.copy(CHROME.pos);
-    const stretch = 1 + s.charge; // la cola se alarga con el tirachinas
+    const stretch = 1 + s.charge;
     flicker(t);
     orbit(t);
     sea.draw();
     comets.forEach(({ head, tail, sparks }, line) => {
       cometPos(s, cometT, 0, head.position, line);
       head.rotation.set(t * 3, t * 2, 0);
-      head.scale.setScalar(1 + 0.08 * Math.sin(t * 9)); // late
+      head.scale.setScalar(1 + 0.08 * Math.sin(t * 9));
       const long = line === s.line ? stretch : 1;
       for (const [m, back, size] of tail) {
         cometPos(s, cometT, back * long, m.position, line);
-        m.scale.setScalar(size * (1 + 0.2 * Math.sin(t * 14 - back * 2.5)) * (1 + 0.6 * (long - 1))); // ondas que corren hacia la punta; estirada, engorda para no romperse
+        m.scale.setScalar(size * (1 + 0.2 * Math.sin(t * 14 - back * 2.5)) * (1 + 0.6 * (long - 1)));
       }
       for (const [m, phase, drift] of sparks) {
-        const age = (phase + t * 0.8) % 1; // nacen en la cabeza, se abren y se apagan pasada la punta
+        const age = (phase + t * 0.8) % 1;
         cometPos(s, cometT, age * TUNE.tail * 1.4 * long, m.position, line).addScaledVector(drift, age * 1.6);
         m.scale.setScalar(1 - age);
       }
@@ -572,10 +538,8 @@ export function createScene(volcano, render) {
   const onSea = s => s.planet === SEA ? seaUp.copy(s.pos).sub(s.planet.pos).normalize() : null;
   const tide = createTide(scene, volcano, sea);
   const splash = (dt, s) => sea.step(dt, onSea(s), s);
-  // Cuánto sube o baja el cubo por las olas que tiene debajo.
   const lift = s => s.grounded && onSea(s) ? sea.lift(seaUp) : 0;
 
-  // Espaguetificación: el extremo que mira al agujero (+Y) se estira mucho más que el otro y se afina.
   const box = player.geometry.attributes.position, rest = box.array.slice();
   let stretched = 0;
   const spaghetti = k => {
@@ -591,8 +555,6 @@ export function createScene(volcano, render) {
     player.geometry.computeBoundingSphere();
   };
 
-  // Luz: en lo que te conviertes al salir de un cañón. Una estrella menuda de cuatro puntas, dos hilos de fotones
-  // que se enroscan detrás y unas motas que se van quedando atrás.
   const beam = new THREE.Group(), star = new THREE.Group(), grain = new THREE.OctahedronGeometry(0.12);
   const flare = halo(0xffd860, 0.8), thread = halo(0xffc428, 0.7), ember = halo(0xff8a20, 0.6);
   const piece = (paint, x = 1, y = x, z = x, parent = beam) => {
@@ -601,8 +563,8 @@ export function createScene(volcano, render) {
     parent.add(m);
     return m;
   };
-  piece(goldCore, 2, 2.8, 2, star); // corazón
-  piece(flare, 9, 0.5, 0.5, star); // las puntas
+  piece(goldCore, 2, 2.8, 2, star);
+  piece(flare, 9, 0.5, 0.5, star);
   piece(flare, 0.5, 0.5, 9, star);
   piece(flare, 0.7, 9, 0.7, star);
   const aura = new THREE.Mesh(ball, goldFar);
@@ -610,10 +572,10 @@ export function createScene(volcano, render) {
   beam.add(star, aura);
   const helix = Array.from({ length: 32 }, (_, i) => piece(i < 8 ? flare : i < 20 ? thread : ember));
   const motes = Array.from({ length: 8 }, () => piece(thread));
-  beam.scale.setScalar(1.6); // menos, y a 192x168 no se le ve el detalle
+  beam.scale.setScalar(1.6);
   beam.visible = false;
   scene.add(beam);
-  const shine = time => { // +Y mira hacia donde vuelas
+  const shine = time => {
     star.rotation.y = time * 3;
     star.scale.setScalar(1 + 0.12 * Math.sin(time * 18));
     helix.forEach((m, i) => {
@@ -632,14 +594,13 @@ export function createScene(volcano, render) {
   const FRONT = new THREE.Vector3(0, 0, 1), up = new THREE.Vector3();
   let bob = 0, spin = 0;
 
-  /** Un fotograma. camera ya colocada. Devuelve true si acabas de pisar un puente. */
   const draw = ({ player: s, time, cometTime, elapsed, facing, squash, riderUp, camera }) => {
     bob += (lift(s) - bob) * (1 - Math.exp(-15 * elapsed));
     const pull = pullOf(s);
     if (pull > 0) spin += elapsed * (2 + 14 * pull);
     spaghetti(pull);
     cubePose(player, s, { facing, squash, bob, riderUp, spin });
-    beam.visible = s.light && !!s.drift; // ya cerca vuelves a ser cubo y aterrizas
+    beam.visible = s.light && !!s.drift;
     player.visible = !beam.visible;
     if (beam.visible) {
       shine(time);
