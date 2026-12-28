@@ -2,11 +2,11 @@
 
 Play it at https://sebbjf.github.io/planets/
 
-> **Fully experimental project.** Things break, change and disappear without notice.
+> This is a fully experimental project, made to try out Claude Sonnet 5.6 and Claude Opus 5.6.
 
 A small 3D platformer in the browser. You are a cube hopping between spherical planets, each with its own gravity, drawn with an SNES look (192x168 pixels, dithered colors).
 
-Catch comets, ride an asteroid, get fired out of cannons, and fall into a black hole to see where you come out.
+Catch comets, ride an asteroid, get fired out of cannons, crash a comet into one to set off a supernova, hop between two neon balls until they merge in a kilonova, and fall into a black hole to see where you come out.
 
 Built with [Three.js](https://threejs.org) and [Vite](https://vite.dev).
 
