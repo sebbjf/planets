@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Vector3, Object3D } from 'three';
-import { GREEN, CHROME, MARBLE, SEA, VOLCANO, DONUT, NEON, BINARY, ASTEROID, COMETS, CANNONS, muzzle, PLANETS, ROUTES, TUNE, createPlayer, step, tick, createClock, cometAt, cometPos, altitude, center, movePlanets, upOf, createVolcano, BOOM, STEAM, SPOUT, HOLES, holePull, escape, clockRate } from '../src/game/world.js';
+import { GREEN, CHROME, MARBLE, SEA, VOLCANO, DONUT, NEON, BINARY, ASTEROID, COMETS, CANNONS, muzzle, PLANETS, ROUTES, TUNE, createPlayer, step, tick, createClock, cometAt, cometPos, altitude, center, movePlanets, upOf, createVolcano, BOOM, STEAM, SPOUT, HOLES, holePull, escape, clockRate , buzz } from '../src/game/world.js';
 import { createSea } from '../src/game/water.js';
 import { cubePose, shadowShows } from '../src/game/pose.js';
 
@@ -474,6 +474,22 @@ for (const hole of [HOLES.black, HOLES.white]) {
   cubePose(cube, s, look);
   assert.ok(Math.abs(cube.scale.x * cube.scale.y * cube.scale.z - 1) < 1e-9, 'squash changes volume');
   assert.ok(Math.abs(altitude(cube.position, s.planet) - cube.scale.y * TUNE.half) < 1e-9, 'the base leaves the ground');
+}
+
+{
+  movePlanets(0, createPlayer());
+  const s = createPlayer();
+  buzz(s, new Vector3(1, 0, 0));
+  let closest = Infinity;
+  const clock = createClock();
+  while (clock.time < 20) {
+    tick(clock, s, { move: none, jumpHeld: false, jumpPressed: false }, DT);
+    if (s.flight) closest = Math.min(closest, s.flight.pos.distanceTo(s.pos));
+  }
+  assert.ok(closest < TUNE.grab, `the opening comet passes ${closest} away`);
+  assert.equal(s.riding, null, 'the opening comet grabs a standing cube');
+  const off = s.flight ? s.flight.pos.distanceTo(cometAt(clock.comet)) : 0;
+  assert.ok(off < 5, `the opening comet ends ${off} off its route`);
 }
 
 console.log('OK: jumps, ground, comet, orbit, void, donut and sea');

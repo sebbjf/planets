@@ -9,15 +9,22 @@ export function createSnesRenderer(canvas) {
   const target = new THREE.WebGLRenderTarget(WIDTH, HEIGHT, { type: THREE.HalfFloatType });
   const post = new THREE.Scene();
   const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const uniforms = { image: { value: target.texture }, levels: { value: 15 }, rush: { value: 0 } };
   post.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { image: { value: target.texture }, levels: { value: 15 } },
+    uniforms,
     vertexShader: `void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: `
       uniform sampler2D image;
-      uniform float levels;
+      uniform float levels, rush;
       float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
       void main() {
-        vec3 c = texelFetch(image, ivec2(gl_FragCoord.xy), 0).rgb;
+        ivec2 at = ivec2(gl_FragCoord.xy), size = textureSize(image, 0);
+        vec2 p = gl_FragCoord.xy / vec2(size) - 0.5;
+        float r = length(p);
+        ivec2 split = ivec2(round(p / max(r, 0.001) * rush * 3.0 * smoothstep(0.15, 0.6, r)));
+        vec3 c = texelFetch(image, at, 0).rgb;
+        c.r = texelFetch(image, clamp(at + split, ivec2(0), size - 1), 0).r;
+        c.b = texelFetch(image, clamp(at - split, ivec2(0), size - 1), 0).b;
         c = pow(c, vec3(1.0 / 2.2));
         float d = bayer2(0.5 * gl_FragCoord.xy) * 0.25 + bayer2(gl_FragCoord.xy);
         gl_FragColor = vec4(floor(c * levels + d) / levels, 1.0);
@@ -31,5 +38,8 @@ export function createSnesRenderer(canvas) {
     renderer.render(post, flat);
   };
   draw.renderer = renderer;
+  draw.speed = amount => {
+    uniforms.rush.value = amount;
+  };
   return draw;
 }

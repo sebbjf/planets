@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three';
-import { TUNE, createPlayer, createClock, tick, upOf, cometDir, createVolcano } from './game/world.js';
+import { TUNE, createPlayer, createClock, tick, upOf, cometDir, createVolcano, buzz, GREEN } from './game/world.js';
 import { createScene } from './render/scene.js';
 import { createRig, transport } from './render/camera.js';
 import { createSnesRenderer } from './render/snes.js';
@@ -22,13 +22,28 @@ let pending = 0, last = performance.now();
 let facing = rig.fwd.clone(), facingUp = upOf(player);
 const comet = new Vector3(), heading = new Vector3(), steer = new Vector3();
 const feedback = createFeedback({ rig, dust: view.dust, fear, volcano });
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let hold = 0, rush = 0;
+
+// The opening fly-by: after a moment, or right after the first key or touch (which also unlocks the sound).
+let intro = 2.5;
+const hurry = () => { intro = Math.min(intro, 0.3); };
+addEventListener('keydown', hurry, { once: true });
+addEventListener('pointerdown', hurry, { once: true });
 
 function frame(now) {
   const elapsed = Math.max(0, Math.min((now - last) / 1000, 0.1));
   last = now;
   pending += elapsed * debug.timeScale;
 
+  if (intro > 0 && (intro -= elapsed) <= 0 && player.planet === GREEN && player.riding === null && !player.flight) buzz(player, rig.fwd);
+
   while (pending >= DT) {
+    if (hold > 0) {
+      hold -= DT;
+      pending -= DT;
+      continue;
+    }
     const up = upOf(player);
     const fwd = transport(rig.fwd, rig.up, up);
     const right = new Vector3().crossVectors(fwd, up);
@@ -38,8 +53,12 @@ function frame(now) {
       steer.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(input.x)
         .addScaledVector(comet.setFromMatrixColumn(camera.matrixWorld, 1), input.y).clampLength(0, 1);
     }
-    const boom = tick(clock, player, { move, steer, jumpHeld: input.jumpHeld, jumpPressed: input.jumpPressed, down: input.down }, DT, volcano);
-    feedback.step(player, boom, DT);
+    const controls = debug.cinema?.active
+      ? { move: move.set(0, 0, 0), steer: steer.set(0, 0, 0), jumpHeld: false, jumpPressed: false, down: false }
+      : { move, steer, jumpHeld: input.jumpHeld, jumpPressed: input.jumpPressed, down: input.down };
+    const boom = tick(clock, player, controls, DT, volcano);
+    const stop = feedback.step(player, boom, DT);
+    if (!calm.matches) hold = stop;
     view.step(DT, player);
     input.jumpPressed = false;
     pending -= DT;
@@ -56,7 +75,12 @@ function frame(now) {
 
   const { time, comet: cometTime } = clock;
   fear(time, elapsed, player);
-  rig.update(elapsed, input, player.riding === null ? null : cometDir(player, cometTime, heading));
+  const filming = debug.cinema?.active;
+  if (filming) debug.cinema.update(camera, input, elapsed, cometTime);
+  else rig.update(elapsed, input, player.riding === null ? null : cometDir(player, cometTime, heading));
+  const speed = calm.matches || filming ? 0 : player.riding !== null ? 0.35 + 0.65 * player.charge : player.flung ? 0.7 : 0;
+  rush += (speed - rush) * (1 - Math.exp(-6 * elapsed));
+  render.speed(rush);
   const padded = view.draw({ player, time, cometTime, elapsed, facing, squash: feedback.squash, riderUp: rig.up, camera });
   feedback.frame(player, cometTime, padded);
 

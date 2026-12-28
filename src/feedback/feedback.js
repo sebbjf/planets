@@ -6,15 +6,18 @@ const SPRING = 900, DAMPING = 30;
 const STRETCH = 0.3, SQUASH = [0.15, 0.4], DUST = [3, 8];
 const SOFT = 16, HARD = 32;
 const STRIDE = 1.6;
+const HITSTOP = { grab: 0.07, fired: 0.09, land: 0.06 };
+const BUZZ_NEAR = 9;
 
 export function createFeedback({ rig, dust, fear, volcano }) {
-  let squash = 0, squashVel = 0, walked = 0, rumble = 0, clashing = false;
+  let squash = 0, squashVel = 0, walked = 0, rumble = 0, clashing = false, hold = 0, buzzed = false;
   const comet = new Vector3();
 
   function react(player, dt) {
     squashVel -= (SPRING * squash + DAMPING * squashVel) * dt;
     squash += squashVel * dt;
     const { events } = player;
+    hold = events.has('fired') ? HITSTOP.fired : events.has('grab') ? HITSTOP.grab : player.impact >= HARD ? HITSTOP.land : 0;
     if (events.has('jump')) {
       squash = STRETCH; squashVel = 0;
       dust.puff(player.pos, upOf(player), 3);
@@ -67,13 +70,21 @@ export function createFeedback({ rig, dust, fear, volcano }) {
     step(player, boom, dt) {
       react(player, dt);
       roar(player, boom, dt);
+      return hold;
     },
     frame(player, cometTime, padded) {
       if (padded) sfx.pad();
       sfx.air(player.planet,
         player.warp > 0 ? 0 : Math.min(1, Math.max(0, 1 - altitude(player.pos, player.planet) / TUNE.field)),
         player.grounded || player.riding !== null ? 0 : player.vel.length());
-      sfx.comet(player.riding === null ? player.pos.distanceTo(cometPos(player, cometTime, 0, comet)) : 0, player.charge);
+      const far = player.riding === null ? player.pos.distanceTo(cometPos(player, cometTime, 0, comet)) : 0;
+      sfx.comet(far, player.charge);
+      if (!buzzed && player.flight?.buzz > 0 && player.riding === null && far < BUZZ_NEAR) {
+        buzzed = true;
+        rig.shake(0.9);
+        sfx.depart();
+        dust.puff(player.pos, upOf(player), 8);
+      }
     },
   };
 }

@@ -36,7 +36,7 @@ Then open http://localhost:5190.
 
 While holding a comet, the move keys steer it and jump lets go.
 
-In development mode, press `P` to open the settings panel (teleport, time control, live stats, fly mode and a few physics sliders).
+In development mode, press `P` to open the settings panel (teleport, time control, live stats, fly mode, a cinematic camera (automatic tour or manual; `H` hides the panel) and a few physics sliders).
 
 ## Layout
 

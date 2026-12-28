@@ -272,6 +272,13 @@ function takeOff(s, t) {
   s.flight = { pos: trail[0].clone(), dir: cometDir(s, t), speed: routeSpeed(t, s.line), bend: v(0, 0, 0), trail, home: false, settled: 0 };
 }
 
+const BUZZ = { from: 44, speed: 22, over: 2.6, time: 3.2 };
+export function buzz(s, fwd) {
+  const up = upOf(s), right = new Vector3().crossVectors(fwd, up).normalize();
+  const pos = s.pos.clone().addScaledVector(up, BUZZ.over).addScaledVector(right, -BUZZ.from);
+  s.flight = { pos, dir: right, speed: BUZZ.speed, bend: v(0, 0, 0), trail: [pos.clone()], home: false, settled: 0, buzz: BUZZ.time };
+}
+
 function swallow(s) {
   const f = s.flight, out = BOOM.planet.pos.clone().sub(HOLES.white).normalize();
   f.pos.copy(HOLES.white).addScaledVector(out, HOLES.rs + 2);
@@ -294,7 +301,10 @@ function spit(s, out) {
 
 function fly(s, t, steer, dt) {
   const f = s.flight, T = TUNE, ridden = s.riding !== null;
-  if (ridden && !f.home) {
+  if (f.buzz > 0 && !ridden) {
+    f.buzz -= dt;
+    f.pos.addScaledVector(f.dir, f.speed * dt);
+  } else if (ridden && !f.home) {
     f.rel = null;
     want.set(0, 0, 0);
     if (steer?.lengthSq()) want.copy(steer).addScaledVector(f.dir, -steer.dot(f.dir));
@@ -533,7 +543,10 @@ function advance(s, input, dt, t) {
       if (cometPos(s, t, back, over, line).distanceTo(s.pos) >= T.grab) continue;
       if (line !== s.line) s.flight = null;
       s.line = line;
-      if (s.flight) s.flight.home = s.adrift > T.rescue;
+      if (s.flight) {
+        s.flight.home = s.adrift > T.rescue || s.flight.buzz > 0;
+        s.flight.buzz = 0;
+      }
       Object.assign(s, { riding: back, buffer: 0, charge: 0, adrift: 0, flung: false, drift: null });
       s.vel.set(0, 0, 0);
     }

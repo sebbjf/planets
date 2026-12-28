@@ -1,4 +1,5 @@
 import { PLANETS, HOLES, TUNE, altitude, createPlayer, modeOf } from '../game/world.js';
+import { createCinema } from '../render/cinema.js';
 
 const SLIDERS = [
   ['speed', 'Walk speed', 3, 16, 0.5],
@@ -6,6 +7,7 @@ const SLIDERS = [
   ['gravity', 'Gravity', 5, 70, 1],
   ['dist', 'Camera distance', 6, 30, 0.5],
 ];
+const CINEMA = [['off', 'Off'], ['auto', 'Automatic tour'], ['manual', 'Manual']];
 const TIMES = [[0, 'Paused'], [0.25, 'Slow (x0.25)'], [1, 'Normal'], [4, 'Fast (x4)']];
 
 function teleport(player, target) {
@@ -25,6 +27,8 @@ export function createPanel(player, debug) {
     <pre></pre>
     <label>Go to<select id="go">${option('', 'Choose…', true)}${PLANETS.map((p, i) => option(i, p.name)).join('')}${option('hole', 'black hole')}</select></label>
     <label>Time<select id="time">${TIMES.map(([v, text]) => option(v, text, v === 1)).join('')}</select></label>
+    <label>Cinema<select id="cinema">${CINEMA.map(([v, text]) => option(v, text, v === 'off')).join('')}</select></label>
+    <small>A/D or Space: next shot. Manual: drag to orbit, W/S zoom. H hides this panel.</small>
     <label class="check"><input type="checkbox" id="fly">Fly (space up, Shift down)</label>
     ${SLIDERS.map(([key, name, min, max, step]) =>
       `<label><span>${name}</span><b>${TUNE[key]}</b><input type="range" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${TUNE[key]}"></label>`).join('')}
@@ -45,6 +49,8 @@ export function createPanel(player, debug) {
   document.head.append(style);
   document.body.append(panel);
 
+  debug.cinema = createCinema(player);
+  addEventListener('keydown', e => { if (e.code === 'KeyH' && !e.repeat && !e.ctrlKey && !e.metaKey) panel.hidden = !panel.hidden; });
   addEventListener('keydown', e => { if (e.code === 'KeyP' && !e.repeat && !e.ctrlKey && !e.metaKey) panel.open = !panel.open; });
   panel.addEventListener('pointerdown', e => e.stopPropagation());
   panel.addEventListener('input', ({ target }) => {
@@ -53,6 +59,7 @@ export function createPanel(player, debug) {
     target.previousElementSibling.textContent = target.value;
   });
   panel.addEventListener('change', ({ target }) => {
+    if (target.id === 'cinema') debug.cinema.mode = target.value;
     if (target.id === 'fly') TUNE.fly = target.checked;
     if (target.id === 'time') debug.timeScale = Number(target.value);
     if (target.id === 'go') {
@@ -72,6 +79,7 @@ export function createPanel(player, debug) {
         readout.textContent = [
           `fps      ${Math.round(frames * 1000 / (now - since))}`,
           `planet   ${player.planet.name}`,
+          ...(debug.cinema.active ? [`shot     ${debug.cinema.shot}`] : []),
           `state    ${player.grounded ? 'grounded' : modeOf(player) === 'walk' ? 'air' : modeOf(player)}`,
           `speed    ${player.vel.length().toFixed(1)}`,
           `altitude ${(altitude(player.pos, player.planet) - TUNE.half).toFixed(1)}`,
