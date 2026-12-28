@@ -112,11 +112,15 @@ export function createAmbient(scene) {
 
   return {
     far,
-    update(t, eye) {
+    update(t, eye, wrecked) {
       time.value = t;
       far.position.copy(eye);
       for (const s of streaks) s.update(t);
-      for (const [planet, mesh] of airs) mesh.position.copy(planet.pos);
+      for (const [planet, mesh] of airs) {
+        mesh.position.copy(planet.pos);
+        mesh.visible = !wrecked.has(planet);
+      }
+      swarm.visible = !wrecked.has(GREEN);
       swarm.position.copy(GREEN.pos);
       flies.forEach(({ home, phase }, i) => {
         p.set(Math.sin(t * 0.7 + phase), Math.sin(t * 0.9 + phase * 2), Math.cos(t * 0.6 + phase * 3)).multiplyScalar(0.09).add(home)

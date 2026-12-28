@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { CANNONS, COMETS, PLANETS, GREEN, CHROME, MARBLE, SEA, VOLCANO, ROUTES, TUNE, muzzle, center, cometPos, upOf, wheelTurn, NEON, CLASH, BINARY } from '../game/world.js';
 import { water, marble, fire, tick } from './effects.js';
+import { glowShell, ground, plasma } from './surfaces.js';
 import { createHoles } from './holes.js';
+import { createNovas } from './nova.js';
+import { createKilonova } from './kilonova.js';
 import { createTide } from './tide.js';
 import { createAmbient } from './ambient.js';
 import { cubePose, pullOf, shadowShows } from '../game/pose.js';
@@ -44,6 +47,11 @@ function mirrorPlayer(material) {
     shader.fragmentShader = 'uniform mat4 toPlayer;\nuniform vec3 playerColor;\nvarying vec3 vAt, vOut;\n' +
       shader.fragmentShader.replace('#include <envmap_fragment>', `#include <envmap_fragment>
       {
+        // A film as thin as a soap bubble's: its colours change with the angle.
+        float graze = 1.0 - abs(dot(normalize(vAt - cameraPosition), normalize(vOut)));
+        outgoingLight += (0.5 + 0.5 * cos(6.2832 * (graze * 1.6 + vec3(0.0, 0.33, 0.67)))) * graze * graze * 0.35;
+      }
+      {
         vec3 ray = reflect(normalize(vAt - cameraPosition), normalize(vOut));
         vec3 o = (toPlayer * vec4(vAt, 1.0)).xyz, d = (toPlayer * vec4(ray, 0.0)).xyz;
         vec3 a = (-0.5 - o) / d, b = (0.5 - o) / d, lo = min(a, b), hi = max(a, b);
@@ -74,38 +82,42 @@ function bushes(r) {
   return mesh;
 }
 
-function neonBall({ pos, r, color }) {
-  const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(r - 0.05, 4),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.12) }));
-  const tubes = new THREE.LineSegments(new THREE.WireframeGeometry(new THREE.IcosahedronGeometry(r, 2)), new THREE.LineBasicMaterial({ color }));
-  const halo = (size, opacity) => new THREE.Mesh(new THREE.IcosahedronGeometry(r * size, 3),
-    new THREE.MeshBasicMaterial({ color, opacity, transparent: true, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }));
-  const aura = halo(2, 0.07);
-  const shell = halo(1.45, 0.12);
-  mesh.add(tubes, halo(1.15, 0.35), shell, aura);
+function neonBall(p) {
+  const { pos, r, color } = p;
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(r - 0.05, 48, 32), plasma(color, NEON.find(q => q !== p).color));
+  const aura = glowShell(r * 2.3, color, 0.22, 4), shell = glowShell(r * 1.4, color, 0.6);
+  mesh.add(shell, aura);
   Object.assign(mesh.userData, { aura, shell });
   mesh.position.copy(pos);
   return mesh;
 }
 
+// A cluster of crystals growing out of the ground.
+const crystal = new THREE.ConeGeometry(0.16, 1, 5).translate(0, 0.4, 0);
+function cluster(paint) {
+  const group = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const m = new THREE.Mesh(crystal, paint);
+    m.position.set(random() * 0.4 - 0.2, 0, random() * 0.4 - 0.2);
+    m.rotation.set(random() * 1.2 - 0.6, random() * 3, random() * 1.2 - 0.6);
+    m.scale.setScalar(0.5 + random() * 0.6);
+    group.add(m);
+  }
+  return group;
+}
+
 function planet(p) {
   const { pos, r, color, ring, axis, neon } = p;
-  if (neon) return neonBall({ pos, r, color });
-  const geo = ring ? new THREE.TorusGeometry(ring, r, 20, 72).toNonIndexed() : new THREE.IcosahedronGeometry(r, 4);
+  if (neon) return neonBall(p);
+  const geo = ring ? new THREE.TorusGeometry(ring, r, 40, 120) : new THREE.IcosahedronGeometry(r, 24);
   if (ring) geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis));
-  const base = new THREE.Color(color), colors = [];
-  for (let face = 0; face < geo.attributes.position.count / 3; face++) {
-    const c = base.clone().multiplyScalar(0.75 + random() * 0.4);
-    for (let i = 0; i < 3; i++) colors.push(c.r, c.g, c.b);
-  }
-  geo.computeVertexNormals();
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const mesh = new THREE.Mesh(geo, material({ vertexColors: true }));
+  const mesh = new THREE.Mesh(geo, ground(ring ? 'quartz' : p === GREEN ? 'meadow' : 'regolith', steps));
   mesh.position.copy(pos);
 
-  const rock = new THREE.OctahedronGeometry(0.3), stone = lambert(base.clone().multiplyScalar(0.45));
+  const rock = new THREE.DodecahedronGeometry(0.3), stone = lambert(new THREE.Color(color).multiplyScalar(0.45));
+  const gem = p === GREEN ? null : material({ color: ring ? 0xffc8d8 : 0x70e0ff, emissive: ring ? 0x702040 : 0x106080 });
   for (let i = 0; i < (ring ? 40 : r * 2); i++) {
-    const m = new THREE.Mesh(rock, stone);
+    const m = gem && i % 2 ? cluster(gem) : new THREE.Mesh(rock, stone);
     const dir = randomDir();
     if (ring) {
       const on = center({ pos: new THREE.Vector3(), ring, axis }, randomDir());
@@ -185,6 +197,7 @@ function createBridges(scene) {
     let entered = false;
     for (const pad of pads) {
       const [from] = pad.pair;
+      pad.base.visible = !pad.pair.some(p => s.wrecked.has(p));
       muzzle(pad.pair, out).sub(from.pos).normalize();
       pad.base.quaternion.setFromUnitVectors(UP, out);
       pad.base.position.copy(from.pos).addScaledVector(out, from.r);
@@ -232,6 +245,7 @@ export function createScene(volcano, render) {
     mirrored.toPlayer.value.copy(player.matrixWorld).invert();
     mirrored.playerColor.value.copy(player.material.color);
     const seen = shadow.visible, cubed = player.visible;
+    const mirrorBall = chrome.visible;
     chrome.visible = player.visible = shadow.visible = false;
     dome.visible = true;
     ambient.far.visible = false;
@@ -240,7 +254,7 @@ export function createScene(volcano, render) {
     scene.background = sky;
     dome.visible = false;
     ambient.far.visible = true;
-    chrome.visible = true;
+    chrome.visible = mirrorBall;
     player.visible = cubed;
     shadow.visible = seen;
   };
@@ -299,7 +313,7 @@ export function createScene(volcano, render) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.25, 6, 32), new THREE.MeshBasicMaterial({ color: 0x8ff0ff }));
       ring.position.copy(on).addScaledVector(up, p.r + 0.2);
       ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), up);
-      stopRings.push([ring, line]);
+      stopRings.push([ring, line, p]);
       if (turns) {
         ring.position.sub(hoops.position);
         hoops.add(ring);
@@ -326,6 +340,7 @@ export function createScene(volcano, render) {
     return { base, heart, spin };
   };
   const cannons = CANNONS.map(sunlet);
+  const novas = createNovas(scene), kilonova = createKilonova(scene, NEON.map(meshOf));
 
   // Gas torn off by the tides. Each grain only feels the gravity of the two balls, with the masses their orbit
   // implies (Kepler, shared by volume), so streams bend, wrap around and fall back on their own.
@@ -345,14 +360,16 @@ export function createScene(volcano, render) {
     const dt = THREE.MathUtils.clamp(t - then, 0, 0.05);
     then = t;
     const [a, b] = NEON, d = across.subVectors(b.pos, a.pos).length();
-    across.divideScalar(d);
+    // Merged into one ball there is nothing left to tear off.
+    const two = d > 1;
+    across.divideScalar(two ? d : 1);
     bodies.forEach((body, n) => {
       const { p } = body, other = bodies[1 - n].p, way = n ? -1 : 1;
       if (dt) body.vel.subVectors(p.pos, body.was).divideScalar(dt);
       body.was.copy(p.pos);
       // Tidal strain grows as (other radius / distance) cubed for equal densities: the small ball suffers more.
-      const strain = (other.r / d) ** 3;
-      body.due += dt * (25 + 350000 * strain ** 2);
+      const strain = two ? Math.min(0.09, (other.r / d) ** 3) : 0;
+      if (two) body.due += dt * (25 + 350000 * strain ** 2);
       for (; body.due >= 1; body.due--) {
         const g = grains[next = (next + 1) % GRAINS];
         // It leaves through the point facing the other ball, carrying the orbital speed of its source.
@@ -363,6 +380,7 @@ export function createScene(volcano, render) {
         g.tone = p.color;
       }
       // Two bulges, towards and away from the other ball, keeping the volume.
+      if (!two) return;
       const long = 1 + 5 * strain;
       const mesh = meshes[PLANETS.indexOf(p)];
       for (const glow of [mesh.userData.shell, mesh.userData.aura]) {
@@ -409,7 +427,7 @@ export function createScene(volcano, render) {
   });
   const flash = new THREE.Mesh(shell, halo(0xffffff, 0));
   scene.add(flash);
-  let hit = -Infinity, close = false;
+  let hit = -Infinity, close = false, hops = 0;
   const soft = document.createElement('canvas');
   soft.width = soft.height = 64;
   const pen = soft.getContext('2d');
@@ -454,9 +472,10 @@ export function createScene(volcano, render) {
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
   nebula.add(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(specks, 3))
     .setAttribute('color', new THREE.Float32BufferAttribute(hues, 3)), shimmer));
-  const burst = (t, eye) => {
+  const burst = (t, { pos: eye, merger }) => {
     const [a, b] = NEON, near = a.pos.distanceTo(b.pos) < CLASH;
-    if (near && !close) hit = t;
+    if (near && !close || merger.hops > hops) hit = t;
+    hops = merger.hops;
     close = near;
     clash.value = t;
     const seen = THREE.MathUtils.clamp((90 - eye.distanceTo(BINARY.center)) / 55, 0, 1);
@@ -478,11 +497,12 @@ export function createScene(volcano, render) {
       mesh.material.uniforms.fade.value = (1 - age) * seen;
     }
   };
-  const trail = (t, eye) => {
+  const trail = (t, s) => {
     NEON.forEach((p, i) => meshes[PLANETS.indexOf(p)].userData.aura.scale.setScalar(1 + 0.12 * Math.sin(t * 7 + i * Math.PI)));
     NEON.forEach(p => meshes[PLANETS.indexOf(p)].userData.shell.scale.setScalar(1));
     exchange(t);
-    burst(t, eye);
+    burst(t, s);
+    kilonova(t, s);
   };
 
   const ambient = createAmbient(scene);
@@ -497,7 +517,7 @@ export function createScene(volcano, render) {
       if (PLANETS[i].ring) m.quaternion.copy(wheelTurn);
     });
     hoops.quaternion.copy(wheelTurn);
-    trail(t, s.pos);
+    trail(t, s);
     cannons.forEach(({ base, heart, spin }, i) => {
       const [from] = CANNONS[i], out = muzzle(CANNONS[i]).sub(from.pos).normalize();
       base.quaternion.setFromUnitVectors(UP, out);
@@ -506,6 +526,11 @@ export function createScene(volcano, render) {
       heart.scale.setScalar(1 + 0.08 * Math.sin(t * 6 + i));
       spin.rotation.y = t * 1.5;
     });
+    novas(t, s, cannons);
+    meshes.forEach((m, i) => { m.visible = !s.wrecked.has(PLANETS[i]); });
+    sealine.visible = !s.wrecked.has(SEA) && !s.wrecked.has(VOLCANO);
+    if (NEON.some(p => s.wrecked.has(p))) for (const m of [gas, flash, ...waves.map(w => w.mesh)]) m.visible = false;
+    else gas.visible = true;
     mirror.position.copy(CHROME.pos);
     const stretch = 1 + s.charge;
     flicker(t);
@@ -527,7 +552,8 @@ export function createScene(volcano, render) {
       }
     });
     glow.position.copy(comets[s.line].head.position);
-    for (const [ring, line] of stopRings) {
+    for (const [ring, line, p] of stopRings) {
+      ring.visible = !s.wrecked.has(p);
       const near = Math.max(0, 1 - ring.getWorldPosition(at).distanceTo(comets[line].head.position) / 40);
       ring.scale.setScalar(1 + 0.6 * near * near);
     }
@@ -535,7 +561,9 @@ export function createScene(volcano, render) {
 
   const seaUp = new THREE.Vector3();
   const onSea = s => s.planet === SEA ? seaUp.copy(s.pos).sub(s.planet.pos).normalize() : null;
-  const tide = createTide(scene, volcano, sea);
+  const sealine = new THREE.Group();
+  scene.add(sealine);
+  const tide = createTide(sealine, volcano, sea);
   const splash = (dt, s) => sea.step(dt, onSea(s), s);
   const lift = s => s.grounded && onSea(s) ? sea.lift(seaUp) : 0;
 
@@ -615,8 +643,8 @@ export function createScene(volcano, render) {
     holes.update(time, s);
     dust.update(elapsed, camera);
     tide.update(time, elapsed);
-    ambient.update(time, camera.position);
-    reflect(render.renderer);
+    ambient.update(time, camera.position, s.wrecked);
+    if (chrome.visible && !holes.tunnel.visible) reflect(render.renderer);
     render(scene, camera);
     return padded;
   };

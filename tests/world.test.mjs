@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { Vector3, Object3D } from 'three';
-import { GREEN, CHROME, MARBLE, SEA, VOLCANO, DONUT, NEON, BINARY, ASTEROID, COMETS, CANNONS, muzzle, PLANETS, ROUTES, TUNE, createPlayer, step, tick, createClock, cometAt, cometPos, altitude, center, movePlanets, upOf, createVolcano, BOOM, STEAM, SPOUT, HOLES, holePull, escape, clockRate , buzz } from '../src/game/world.js';
+import { GREEN, CHROME, MARBLE, SEA, VOLCANO, DONUT, NEON, BINARY, ASTEROID, COMETS, CANNONS, muzzle, PLANETS, ROUTES, TUNE, createPlayer, step, tick, createClock, cometAt, cometPos, altitude, center, movePlanets, upOf, createVolcano, BOOM, STEAM, SPOUT, HOLES, holePull, escape, clockRate , buzz, NOVA, sunAt, KILO, spread, chirp } from '../src/game/world.js';
 import { createSea } from '../src/game/water.js';
+import { fallAt } from '../src/render/holes.js';
+import { reachAt } from '../src/render/nova.js';
 import { cubePose, shadowShows } from '../src/game/pose.js';
 
 const DT = 1 / 120;
@@ -493,3 +495,100 @@ for (const hole of [HOLES.black, HOLES.white]) {
 }
 
 console.log('OK: jumps, ground, comet, orbit, void, donut and sea');
+
+{
+  movePlanets(0, createPlayer());
+  const s = createPlayer(), cannon = CANNONS.findIndex(c => c[0] === GREEN);
+  const clock = createClock(), seen = new Set();
+  const idle = { move: none, jumpHeld: false, jumpPressed: false };
+  buzz(s, new Vector3(1, 0, 0));
+  Object.assign(s, { riding: 1 });
+  s.flight.buzz = 0;
+  const sun = sunAt(CANNONS[cannon]);
+  s.flight.dir.set(1, 0, 0).cross(sun).normalize();
+  s.flight.pos.copy(sun).addScaledVector(s.flight.dir, -4);
+  s.flight.trail = [s.flight.pos.clone()];
+  while (clock.time < 3) {
+    tick(clock, s, { ...idle, steer: new Vector3() }, DT);
+    for (const e of s.events) seen.add(e);
+  }
+  assert.ok(seen.has('nova') && seen.has('supernova'), `no supernova: ${[...seen]}`);
+  assert.equal(s.riding, null, 'the blast leaves the cube on the comet');
+  while (clock.time < 15) tick(clock, s, idle, DT);
+  assert.ok(s.wrecked.has(GREEN) && s.wrecked.has(CHROME), 'the blast breaks nothing');
+  assert.ok(!s.wrecked.has(SEA), 'the blast reaches too far');
+  assert.ok(!s.wrecked.has(s.planet), 'the cube stands on a shattered planet');
+  while (clock.time < NOVA.rebirth + 2) tick(clock, s, idle, DT);
+  assert.equal(s.wrecked.size, 0, 'the planets never come back');
+  const fire = () => {
+    Object.assign(s, createPlayer(GREEN, muzzle(CANNONS[cannon]).sub(GREEN.pos)), { novas: s.novas });
+    step(s, { ...idle, jumpPressed: true }, DT, 0);
+    return s.events.has('fired');
+  };
+  s.novas[cannon] = 5;
+  assert.ok(!fire(), 'a dead sun fires');
+  s.novas[cannon] = NOVA.rebirth;
+  assert.ok(fire(), 'the reborn sun does not fire');
+}
+console.log('OK: supernova');
+
+{
+  assert.ok(Math.abs(reachAt(6.2499) - reachAt(6.2501)) < 8, 'the ejecta jump as they slow down');
+  let last = 0;
+  for (let t = 0; t < NOVA.rebirth; t += 0.1) {
+    assert.ok(reachAt(t) > last, 'the ejecta fall back');
+    last = reachAt(t);
+  }
+  assert.ok(fallAt(0) > 5 && fallAt(1) < -5, 'the trip does not go from one side to the other');
+  for (let k = 0; k < 1; k += 0.01) assert.ok(fallAt(k + 0.01) < fallAt(k), 'the fall stops halfway');
+  assert.ok(Math.abs(fallAt(0.5)) < 0.1, 'the throat is not halfway through the trip');
+}
+console.log('OK: ejecta and fall');
+
+{
+  const [pink, blue] = NEON, clock = createClock(), seen = new Set(), s = createPlayer(pink);
+  const idle = { move: none, jumpHeld: false, jumpPressed: false };
+  const go = (who, until, check = () => {}) => {
+    while (clock.time < until) {
+      tick(clock, who, idle, DT);
+      for (const e of who.events) seen.add(e);
+      assert.ok([...who.pos, ...who.vel, ...pink.pos].every(Number.isFinite), `lost at ${clock.time}`);
+      check();
+    }
+  };
+  go(s, 60);
+  assert.equal(s.merger.hops, 0, 'standing still counts as hopping');
+  // A bot that waits for the other ball to come by overhead and jumps.
+  let hops = 0;
+  while (clock.time < 300 && s.merger.age === Infinity) {
+    const other = s.planet === pink ? blue : pink;
+    const over = NEON.includes(s.planet) && upOf(s).dot(other.pos.clone().sub(s.pos).normalize()) > 0.6 && altitude(s.pos, other) < 12;
+    const toward = other.pos.clone().sub(s.pos);
+    toward.addScaledVector(upOf(s), -toward.dot(upOf(s))).normalize();
+    tick(clock, s, { move: toward, jumpHeld: true, jumpPressed: over && s.grounded }, DT);
+    if (s.events.has('hop')) hops++;
+  }
+  assert.equal(hops, KILO.hops, `${hops} hops in ${clock.time.toFixed(0)} s`);
+  const start = clock.time;
+  let size = spread(s.merger), pitch = 0;
+  go(s, start + KILO.spiral - 0.05, () => {
+    const { rate } = chirp(s, clock.time);
+    assert.ok(spread(s.merger) <= size && rate >= pitch, 'the spiral backs off');
+    size = spread(s.merger);
+    pitch = rate;
+  });
+  assert.ok(!s.grounded && s.pos.distanceTo(BINARY.center) > 15, `still ${s.pos.distanceTo(BINARY.center)} from the merger`);
+  go(s, start + KILO.spiral + 1);
+  assert.ok(altitude(s.pos, pink) > 15, `too close to the merger: ${altitude(s.pos, pink)}`);
+  assert.ok(seen.has('merger') && pink.pos.distanceTo(blue.pos) < 1e-6 && pink.r > 5, 'they do not merge');
+
+  const far = createPlayer(GREEN);
+  far.merger = { ...s.merger, axis: s.merger.axis.clone() };
+  go(far, start + KILO.spiral + 4);
+  assert.ok(seen.has('wave') && far.grounded, 'the wave tosses nobody on the green planet');
+  go(far, start + KILO.spiral + KILO.rest + KILO.split + 1);
+  assert.equal(far.merger.age, Infinity, 'they never split');
+  assert.ok(pink.r === 4 && spread(far.merger) === BINARY.a, 'the split leaves them changed');
+  movePlanets(0, createPlayer());
+}
+console.log('OK: kilonova');

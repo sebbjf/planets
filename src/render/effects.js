@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createSea } from '../game/water.js';
 import { BOOM, chance } from '../game/world.js';
 
-const time = { value: 0 };
+export const time = { value: 0 };
 const color = hex => ({ value: new THREE.Color(hex) });
 const UP = new THREE.Vector3(0, 1, 0);
 const SEA_LEVEL = -0.15;
@@ -16,6 +16,19 @@ export const NOISE = `
                mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
   }`;
 
+export const CELLS = `
+  // Distance to the nearest and second nearest of a scatter of points, and a number that tells the nearest one apart.
+  vec3 cells(vec3 p) {
+    vec3 i = floor(p), f = fract(p), best = vec3(9.0, 9.0, 0.0);
+    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+      vec3 g = vec3(x, y, z), c = i + g;
+      float d = length(g + vec3(hash(c), hash(c + 17.3), hash(c + 31.7)) * 0.9 - f);
+      if (d < best.x) best = vec3(d, best.x, hash(c + 5.1));
+      else if (d < best.y) best.y = d;
+    }
+    return best;
+  }`;
+
 const sphereShader = (uniforms, fragmentShader) => new THREE.ShaderMaterial({
   uniforms: { time, ...uniforms },
   vertexShader: `
@@ -25,7 +38,7 @@ const sphereShader = (uniforms, fragmentShader) => new THREE.ShaderMaterial({
       normalW = normalize(position);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }`,
-  fragmentShader: `uniform float time; varying vec3 at, normalW; ${NOISE} ${fragmentShader}`,
+  fragmentShader: `uniform float time; varying vec3 at, normalW; ${NOISE} ${CELLS} ${fragmentShader}`,
 });
 
 export function water(mesh, r, lamp) {
@@ -35,14 +48,15 @@ export function water(mesh, r, lamp) {
   mesh.clear();
   mesh.geometry = geometry;
   mesh.material = new THREE.ShaderMaterial({
-    uniforms: { r: { value: r + SEA_LEVEL }, deep: color(0x0a1c58), mid: color(0x1860a8), sky: color(0x60b0e0), foam: color(0xe8fcff),
+    uniforms: { time, r: { value: r + SEA_LEVEL }, deep: color(0x0a1c58), mid: color(0x1860a8), sky: color(0x60b0e0), foam: color(0xe8fcff),
       lamp: { value: lamp.position }, lampColor: { value: lamp.color }, lampReach: { value: lamp.distance } },
     vertexShader: `
-      varying vec3 n, view;
+      varying vec3 n, view, on;
       varying float h;
       uniform float r;
       void main() {
         n = normal;
+        on = position;
         h = length(position) - r;
         vec4 world = modelMatrix * vec4(position, 1.0);
         view = cameraPosition - world.xyz;
@@ -50,14 +64,20 @@ export function water(mesh, r, lamp) {
       }`,
     fragmentShader: `
       uniform vec3 deep, mid, sky, foam, lamp, lampColor;
-      uniform float lampReach;
-      varying vec3 n, view;
-      varying float h;
+      uniform float lampReach, time;
+      varying vec3 n, view, on;
+      varying float h; ${NOISE}
       void main() {
         vec3 N = normalize(n), V = normalize(view), L = normalize(vec3(1.0, 2.0, 1.5));
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
         vec3 c = mix(deep, mid, clamp((dot(N, L) - 0.4) * 1.8 + h * 7.0, 0.0, 1.0));
         float sunUp = dot(N, L), day = smoothstep(-0.15, 0.35, sunUp);
+        // Shoals of turquoise, a net of light playing under the surface, and plankton that glows by night.
+        vec3 q = on * 0.9 + 0.8 * noise(on * 0.7 + time * 0.2);
+        float shoal = smoothstep(0.45, 0.75, noise(on * 0.4 + 3.0));
+        float net = pow(1.0 - abs(2.0 * noise(q + time * 0.25) - 1.0), 7.0) + 0.5 * pow(1.0 - abs(2.0 * noise(q * 2.1 - time * 0.3) - 1.0), 9.0);
+        c = mix(c, vec3(0.02, 0.36, 0.42), 0.65 * shoal * (0.2 + 0.8 * day));
+        c += net * mix(vec3(0.0, 0.1, 0.14), vec3(0.14, 0.42, 0.44), day) * (0.35 + 0.65 * shoal);
         c = mix(c, sky, fresnel * (0.25 + 0.75 * day));
         c = mix(c, foam, smoothstep(0.07, 0.22, h));
         c += foam * step(0.7, pow(max(dot(reflect(-L, N), V), 0.0), 40.0)) * step(0.0, sunUp);
@@ -129,11 +149,13 @@ export function marble(mesh, r) {
     }
     void main() {
       float n = noise(at * 0.7) * 2.0 + noise(at * 2.1);
-      float line = abs(sin(at.x * 0.9 + n * 3.0));
-      vec3 base = mix(vein, stone, smoothstep(0.0, 0.45, line));
+      float line = abs(sin(at.x * 0.9 + n * 3.0)), fine = abs(sin(at.y * 1.7 - n * 2.2 + 1.0));
+      vec3 base = mix(mix(stone, vec3(0.42, 0.3, 0.75), 0.75 * smoothstep(0.35, 0.75, noise(at * 0.45 + 6.0))), vec3(1.0, 0.86, 0.93), 0.4 * noise(at * 1.3));
+      base = mix(vein, base, smoothstep(0.0, 0.4, line)) * (0.55 + 0.45 * smoothstep(0.0, 0.12, fine));
       float wa = pow(max(dot(normalW, a), 0.0), 3.0), wb = pow(max(dot(normalW, b), 0.0), 3.0);
-      vec3 c = base * (vec3(0.1) + 1.2 * warm * wa + 1.2 * cold * wb);
+      vec3 c = base * (vec3(0.17, 0.14, 0.26) + 1.2 * warm * wa + 1.2 * cold * wb);
       float glow = 1.0 - smoothstep(0.0, 0.3, line);
+      c += glow * vec3(0.16, 0.05, 0.34) * (0.6 + 0.4 * sin(time * 0.8 + n * 6.0));
       c += glow * (warm * smoothstep(0.35, 0.95, dot(normalW, a)) + cold * smoothstep(0.35, 0.95, dot(normalW, b))) * 1.1;
       c += (warm * ripple(a) + cold * ripple(b)) * 0.3;
       c += meet * mix(vec3(0.08, 0.04, 0.16), vec3(0.9), glow);
@@ -328,8 +350,16 @@ export function fire(mesh, r, randomDir, volcano) {
   mesh.material = sphereShader({ ash: color(0x2a0808), red: color(0xb01808), orange: color(0xff7010), yellow: color(0xffe060) }, `
     uniform vec3 ash, red, orange, yellow;
     void main() {
-      float n = noise(at * 0.9 + vec3(0.0, -time * 0.35, time * 0.2)) * 0.65 + noise(at * 2.4 + time * 0.2) * 0.35;
-      gl_FragColor = vec4(n > 0.68 ? yellow : n > 0.54 ? orange : n > 0.4 ? red : ash, 1.0);
+      // Plates of dark crust drifting on the lava, which shows white-hot through the gaps and dull where it cools.
+      vec3 p = at * 0.62 + 0.45 * noise(at * 0.8 + time * 0.12) + vec3(0.0, time * 0.03, 0.0);
+      vec3 plate = cells(p);
+      float heat = 0.55 + 0.75 * noise(at * 0.5 - time * 0.22), gap = (plate.y - plate.x) / heat;
+      float rough = noise(at * 4.0), veins = 1.0 - smoothstep(0.0, 0.09, abs(noise(at * 1.9 + 8.0) - 0.5));
+      vec3 c = ash * (0.35 + 1.1 * rough) + red * 0.35 * veins * heat;
+      c = mix(red, c, smoothstep(0.16, 0.34, gap));
+      c = mix(orange, c, smoothstep(0.08, 0.2, gap));
+      c = mix(yellow, c, smoothstep(0.02, 0.11, gap));
+      gl_FragColor = vec4(c, 1.0);
     }`);
 
   const halo = new THREE.Mesh(new THREE.SphereGeometry(r + 1.2, 48, 32), new THREE.ShaderMaterial({

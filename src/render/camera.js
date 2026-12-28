@@ -1,5 +1,5 @@
 import { Vector3, Quaternion, Ray, Sphere } from 'three';
-import { PLANETS, MARBLE, TUNE, upOf, center, wheelTurn } from '../game/world.js';
+import { BINARY, KILO, NOVA, PLANETS, MARBLE, TUNE, upOf, center, wheelTurn } from '../game/world.js';
 
 const q = new Quaternion(), flip = new Quaternion();
 
@@ -25,7 +25,7 @@ export function transport(dir, from, to) {
 export function createRig(camera, player) {
   const up = upOf(player), goal = up.clone();
   const fwd = transport(MARBLE.pos.clone().setY(0).normalize(), new Vector3(0, 1, 0), up);
-  let pitch = 0.6, dist = TUNE.dist;
+  let pitch = 0.6, dist = TUNE.dist, wide = 0;
   let kickAge = KICK_TIME, trauma = 0, clock = 0;
   const ray = new Ray(), sphere = new Sphere(), hit = new Vector3();
   const unturn = wheelTurn.clone().invert();
@@ -69,10 +69,17 @@ export function createRig(camera, player) {
       const behind = u => u.clone().multiplyScalar(Math.sin(pitch)).addScaledVector(fwd, -Math.cos(pitch)).normalize();
       const back = behind(up);
 
-      let free = TUNE.dist;
+      // Step back to take in a supernova or a kilonova.
+      const merged = player.merger.age - KILO.spiral, close = player.pos.distanceTo(BINARY.center) < 150;
+      const vast = Math.max(0, close ? Math.min(1, (merged + 3) / 2, (8 - merged) / 3) : 0,
+        ...player.novas.map(age => Math.min(1, age / NOVA.collapse, (10 - age) / 3)));
+      wide += (vast - wide) * (1 - Math.exp(-2 * dt));
+      const full = TUNE.dist * (1 + 2.5 * wide);
+      let free = full;
       for (const dir of [back, behind(upOf(player))]) {
         ray.set(look, dir);
         for (const p of blockers) {
+          if (player.wrecked.has(p.planet)) continue;
           hit.copy(p.offset);
           if (p.planet.ring) hit.applyQuaternion(wheelTurn);
           sphere.set(hit.add(p.planet.pos), p.r + 0.8);

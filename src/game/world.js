@@ -99,13 +99,41 @@ ferry(0);
 export const BINARY = { center: v(0, 75, 125), a: 18, e: 0.35, period: 4, jolt: 0.9, tumble: [13, 7.3], tilt: v(0.3, 1, 0.2).normalize() };
 const plane = new Quaternion().setFromUnitVectors(v(0, 1, 0), BINARY.tilt), apart = new Vector3();
 const tumbleX = v(1, 0, 0), tumbleY = v(0, 1, 0);
-function binary(t) {
-  const { center: hub, a, e, period, jolt, tumble: [roll, yaw] } = BINARY, turn = Math.PI * 2;
-  const mean = (t / period % 1) * turn + jolt * Math.sin(t * 1.3);
+export const orbitAxis = v(0, 1, 0);
+
+// Every hop from one neon to the other robs their orbit of energy. After KILO.hops of them they can no longer hold:
+// they spiral in, merge in a kilonova, stay as one ball for a while and split again.
+export const KILO = { hops: 4, step: 1.5, spiral: 8, plunge: 3, fling: 9.5, push: 45, rest: 40, split: 4, wave: 100 };
+export const createMerger = () => ({ hops: 0, age: Infinity, turn: 0, last: null, axis: v(0, 1, 0) });
+const splitting = m => m.age === Infinity ? 1 : Math.min(1, Math.max(0, (m.age - KILO.spiral - KILO.rest) / KILO.split));
+// Gravitational waves drain an orbit so that its size falls as (time left)^1/4 (Peters 1964).
+export function spread({ hops, age }) {
+  const from = BINARY.a - hops * KILO.step;
+  if (age === Infinity) return from;
+  if (age < KILO.spiral) return (KILO.plunge ** 4 + (from ** 4 - KILO.plunge ** 4) * (1 - age / KILO.spiral)) ** 0.25;
+  const k = splitting({ age });
+  return BINARY.a * k * k * (3 - 2 * k);
+}
+const spinRate = a => Math.PI * 2 / BINARY.period * (BINARY.a / Math.max(a, KILO.plunge)) ** 1.5; // Kepler's third law
+// The gravitational wave: its strain grows as 1 / separation, at twice the pace of the orbit, and rings down after the merger.
+export function chirp({ merger: m }, t) {
+  const since = m.age - KILO.spiral, a = spread(m);
+  if (m.age === Infinity || since > 4) return { strain: 0, rate: 0, phase: 0 };
+  const top = 2 * spinRate(0);
+  if (since >= 0) return { strain: Math.exp(-1.5 * since), rate: top, phase: top * since };
+  return { strain: KILO.plunge / a * Math.min(1, m.age), rate: 2 * spinRate(a), phase: 2 * (m.turn + t * spinRate(BINARY.a)) };
+}
+
+const LONE = PINK.r, MERGED = LONE * Math.cbrt(2);
+function binary(t, merger = createMerger()) {
+  const { center: hub, period, jolt, tumble: [roll, yaw] } = BINARY, turn = Math.PI * 2;
+  const a = spread(merger), e = BINARY.e * (a / BINARY.a) ** (19 / 12); // the same waves also round the orbit
+  PINK.r = BLUE.r = merger.age === Infinity || merger.age < KILO.spiral ? LONE : MERGED + (LONE - MERGED) * splitting(merger);
+  const mean = (t / period % 1) * turn + jolt * Math.sin(t * 1.3) + merger.turn;
   let E = mean;
   for (let i = 0; i < 5; i++) E -= (E - e * Math.sin(E) - mean) / (1 - e * Math.cos(E));
   apart.set(a * (Math.cos(E) - e), 0, -a * Math.sqrt(1 - e * e) * Math.sin(E)).applyQuaternion(plane);
-  apart.applyAxisAngle(tumbleX, t / roll * turn).applyAxisAngle(tumbleY, t / yaw * turn);
+  for (const way of [apart, orbitAxis.copy(BINARY.tilt)]) way.applyAxisAngle(tumbleX, t / roll * turn).applyAxisAngle(tumbleY, t / yaw * turn);
   const [one, two] = NEON, share = two.r ** 3 / (one.r ** 3 + two.r ** 3);
   one.pos.copy(hub).addScaledVector(apart, -share);
   two.pos.copy(hub).addScaledVector(apart, 1 - share);
@@ -122,7 +150,7 @@ export function movePlanets(t, s) {
   for (const move of orbits) move(t);
   VOLCANO.pos.copy(moon(t)).applyQuaternion(wheelTurn).add(SEA.pos);
   ferry(t);
-  binary(t);
+  binary(t, s.merger);
   if (modeOf(s) !== 'walk') return;
   s.pos.sub(before);
   if (s.planet.ring) s.pos.applyQuaternion(undo.premultiply(wheelTurn));
@@ -208,7 +236,7 @@ export const TUNE = {
 
 function neighbour(s, up) {
   return PLANETS.find(to => {
-    if (to === s.planet || to.ring || s.planet.ring) return false;
+    if (to === s.planet || to.ring || s.planet.ring || s.wrecked.has(to)) return false;
     const gap = to.pos.distanceTo(s.planet.pos) - to.r - s.planet.r;
     const ferried = to === ASTEROID || s.planet === ASTEROID;
     const linked = ferried ? gap < TUNE.reach : gap > 20 && ROUTES.some(r => r.every(p => p === to || p === s.planet));
@@ -219,6 +247,79 @@ function neighbour(s, up) {
 export const CANNONS = [[CHROME, SEA], [SEA, CHROME], [GREEN, PINK], [PINK, GREEN]];
 export function muzzle([from, to], out = new Vector3()) {
   return out.copy(to.pos).sub(from.pos).setLength(from.r + TUNE.half).add(from.pos);
+}
+
+// Steer a comet into a cannon's sun and it goes supernova: it swells, bursts and is later born again.
+export const NOVA = { height: 1.3, reach: 2.2, collapse: 1.8, rebirth: 60, push: 30, speed: 24, kill: 150 };
+export function sunAt([from, to], out = new Vector3()) {
+  return out.copy(to.pos).sub(from.pos).setLength(from.r + NOVA.height).add(from.pos);
+}
+// The front shatters every planet it reaches, out to NOVA.kill. They come back together when that sun is born again.
+function wreck(s) {
+  for (const [p, { i }] of s.wrecked) if (s.novas[i] >= NOVA.rebirth) s.wrecked.delete(p);
+  s.novas.forEach((age, i) => {
+    const front = Math.min(NOVA.kill, NOVA.speed * (age - NOVA.collapse));
+    if (age >= NOVA.rebirth || front <= 0) return;
+    sunAt(CANNONS[i], mid);
+    for (const p of PLANETS) {
+      if (!s.wrecked.has(p) && p.pos.distanceTo(mid) - p.r < front) s.wrecked.set(p, { i, at: age, from: mid.clone(), pos: p.pos.clone() });
+    }
+  });
+  if (s.drift && s.wrecked.has(s.drift)) s.drift = null;
+  if (!s.wrecked.has(s.planet)) return;
+  if (s.grounded) {
+    s.vel.copy(s.pos).sub(s.wrecked.get(s.planet).from).setLength(NOVA.push);
+    Object.assign(s, { grounded: false, flung: true, coyote: 0 });
+  }
+  s.aimed = null;
+  const left = PLANETS.filter(p => !s.wrecked.has(p));
+  if (left.length) s.planet = left.reduce((a, b) => altitude(s.pos, b) < altitude(s.pos, a) ? b : a);
+}
+function crash(s) {
+  const i = CANNONS.findIndex((c, i) => s.novas[i] >= NOVA.rebirth && !s.wrecked.has(c[0]) && sunAt(c, over).distanceTo(s.flight.pos) < NOVA.reach);
+  if (i < 0) return;
+  s.novas[i] = 0;
+  Object.assign(s, { planet: CANNONS[i][0], riding: null, grounded: false, flung: true, charge: 0, coyote: 0, buffer: 0, cooldown: 1 });
+  upOf(s, s.vel).multiplyScalar(NOVA.push);
+  s.events.add('nova');
+}
+
+const clear = s => s.riding === null && s.warp <= 0;
+function coalesce(s, dt) {
+  const m = s.merger;
+  if (NEON.some(p => s.wrecked.has(p))) return void Object.assign(m, { hops: 0, age: Infinity, last: null });
+  const was = m.age;
+  m.age += dt;
+  const since = m.age - KILO.spiral, a = spread(m);
+  if (since < 0 || m.age === Infinity) m.turn += dt * (spinRate(a) - spinRate(BINARY.a));
+  if (m.age === Infinity) return;
+  if (since < 0 && a < KILO.fling && clear(s) && NEON.includes(s.planet) && altitude(s.pos, s.planet) < 4) {
+    // Thrown out along the axis of the orbit, the one way with no ball coming round.
+    mid.copy(s.pos).sub(BINARY.center);
+    s.vel.copy(orbitAxis).multiplyScalar(Math.sign(mid.dot(orbitAxis)) || 1).addScaledVector(mid.normalize(), 0.5).setLength(KILO.push);
+    Object.assign(s, { grounded: false, flung: true, drift: null, coyote: 0 });
+  }
+  if (was < KILO.spiral && since >= 0) {
+    m.axis.copy(orbitAxis);
+    s.events.add('merger');
+  }
+  // The last and strongest wave tosses whoever stands in its way, wherever they are.
+  const far = s.pos.distanceTo(BINARY.center), front = KILO.wave * since;
+  if (s.grounded && front >= far && front - KILO.wave * dt < far) {
+    s.vel.addScaledVector(upOf(s), Math.max(5, 14 - far / 30));
+    Object.assign(s, { grounded: false, coyote: 0 });
+    s.events.add('wave');
+  }
+  if (since >= KILO.rest + KILO.split) Object.assign(m, { hops: 0, age: Infinity, last: null });
+}
+function hop(s) {
+  const m = s.merger;
+  if (!s.grounded) return;
+  if (m.age === Infinity && m.last && m.last !== s.planet && NEON.includes(s.planet)) {
+    s.events.add('hop');
+    if (++m.hops >= KILO.hops) m.age = 0;
+  }
+  m.last = NEON.includes(s.planet) ? s.planet : null;
 }
 
 const TRAIL = 30;
@@ -333,7 +434,7 @@ function fly(s, t, steer, dt) {
     if (f.settled > (ridden ? 0 : 1.5)) { s.flight = null; return; }
   }
   for (const p of PLANETS) {
-    if (altitude(f.pos, p) >= 2.5) continue;
+    if (s.wrecked.has(p) || altitude(f.pos, p) >= 2.5) continue;
     const c = center(p, f.pos);
     f.pos.sub(c).setLength(p.r + 2.5).add(c);
   }
@@ -365,13 +466,18 @@ export function createPlayer(planet = GREEN, dir = v(0, 1, 0)) {
     light: false,
     aimed: null,
     pace: 0,
+    novas: CANNONS.map(() => Infinity),
+    merger: createMerger(),
+    wrecked: new Map(),
   };
 }
 
 export function step(s, input, dt, t) {
   const rode = s.riding !== null, warped = s.warp > 0;
   s.events.clear();
+  coalesce(s, dt);
   advance(s, input, dt, t);
+  hop(s);
   if ((s.riding !== null) !== rode) s.events.add(rode ? 'release' : 'grab');
   if ((s.warp > 0) !== warped) s.events.add(warped ? 'spit' : 'swallow');
   return s;
@@ -382,9 +488,15 @@ function advance(s, input, dt, t) {
   s.buffer = input.jumpPressed ? T.buffer : s.buffer - dt;
   s.cooldown -= dt;
   s.impact = 0;
+  s.novas.forEach((age, i) => {
+    s.novas[i] = age + dt;
+    if (age < NOVA.collapse && age + dt >= NOVA.collapse) s.events.add('supernova');
+  });
+
+  wreck(s);
 
   for (const p of PLANETS) {
-    if (altitude(s.pos, p) + T.switchMargin < altitude(s.pos, s.planet)) s.planet = p;
+    if (!s.wrecked.has(p) && altitude(s.pos, p) + T.switchMargin < altitude(s.pos, s.planet)) s.planet = p;
   }
 
   if (T.fly && s.warp <= 0) {
@@ -395,7 +507,7 @@ function advance(s, input, dt, t) {
     s.pos.addScaledVector(s.vel, dt);
     Object.assign(s, { riding: null, grounded: false, coyote: 0, buffer: 0, charge: 0, adrift: 0, flung: false, drift: null, light: false, aimed: null });
     for (const p of PLANETS) {
-      if (altitude(s.pos, p) >= T.half) continue;
+      if (s.wrecked.has(p) || altitude(s.pos, p) >= T.half) continue;
       const c = center(p, s.pos), n = s.pos.clone().sub(c).normalize();
       s.pos.copy(c).addScaledVector(n, p.r + T.half);
       s.vel.addScaledVector(n, -Math.min(0, s.vel.dot(n)));
@@ -410,6 +522,7 @@ function advance(s, input, dt, t) {
   if (s.flight) {
     if (s.flight.home && input.steer?.lengthSq() && s.riding !== null) s.flight.home = false;
     fly(s, t, input.steer, dt);
+    if (s.riding !== null && s.flight && !s.flight.home) crash(s);
   }
 
   if (s.riding !== null) {
@@ -462,7 +575,7 @@ function advance(s, input, dt, t) {
     return s;
   }
 
-  const cannon = s.grounded && s.buffer > 0 && CANNONS.find(c => c[0] === s.planet && muzzle(c, over).distanceTo(s.pos) < 2);
+  const cannon = s.grounded && s.buffer > 0 && CANNONS.find((c, i) => c[0] === s.planet && s.novas[i] >= NOVA.rebirth && !s.wrecked.has(c[0]) && !s.wrecked.has(c[1]) && muzzle(c, over).distanceTo(s.pos) < 2);
   if (cannon) {
     s.vel.copy(cannon[1].pos).sub(s.pos).setLength(T.cannon);
     Object.assign(s, { drift: cannon[1], pace: T.cannon, light: true, grounded: false, coyote: 0, buffer: 0, cooldown: 1 });
@@ -473,7 +586,7 @@ function advance(s, input, dt, t) {
   const up = upOf(s);
   let rise = 0;
   if (s.drift && altitude(s.pos, s.drift) < (s.pace > T.drift ? 2 : 9)) { s.planet = s.drift; s.drift = null; }
-  const floating = !s.grounded && (s.drift || altitude(s.pos, s.planet) > T.field);
+  const floating = !s.grounded && (s.drift || s.wrecked.has(s.planet) || altitude(s.pos, s.planet) > T.field);
   s.adrift = floating && !s.drift ? s.adrift + dt : 0;
   if (floating) {
     s.coyote = 0;
@@ -522,7 +635,7 @@ function advance(s, input, dt, t) {
   for (const p of PLANETS) {
     const alt = altitude(s.pos, p);
     const onCurrent = p === s.planet && (alt <= T.half || (stick && alt < T.half + 0.5));
-    if (!onCurrent && alt >= T.half) continue;
+    if (s.wrecked.has(p) || (!onCurrent && alt >= T.half)) continue;
     const c = center(p, s.pos);
     const n = s.pos.clone().sub(c).normalize();
     s.pos.copy(c).addScaledVector(n, p.r + T.half);

@@ -9,7 +9,7 @@ const COMET = { base: 0.005, near: 0.12, range: 30 };
 let airs, rush;
 
 const Context = window.AudioContext || window.webkitAudioContext;
-let ctx, master, noiseBuffer, comet, whine, abyss, scream;
+let ctx, master, noiseBuffer, comet, whine, abyss, scream, hum;
 
 function init() {
   ctx = new Context();
@@ -86,6 +86,11 @@ function init() {
 
   abyss = drone('sawtooth', [36, 38.5, 54], 220);
   scream = drone('square', [932, 988, 1397], 3000);
+  hum = { osc: ctx.createOscillator(), gain: ctx.createGain() };
+  hum.osc.type = 'triangle';
+  hum.gain.gain.value = 0;
+  hum.osc.connect(hum.gain).connect(master);
+  hum.osc.start();
 }
 
 function unlock() {
@@ -144,6 +149,17 @@ export const sfx = {
   },
   heart(k) { play('heart', k); },
   blast() { play('blast'); },
+  nova() {
+    play('blast');
+    play('boom');
+    for (const [name, vol, at] of [['boom', 0.8, 250], ['rumble', 1, 500], ['rumble', 0.6, 900]]) setTimeout(() => play(name, vol), at);
+  },
+  // The gravitational wave of the two neons, raised to what we can hear.
+  chirp(rate, strain) {
+    if (!ready()) return;
+    if (strain > 0) hum.osc.frequency.setTargetAtTime(12 * rate, ctx.currentTime, 0.03);
+    hum.gain.gain.setTargetAtTime(0.5 * strain, ctx.currentTime, 0.05);
+  },
   dread(black, white) {
     if (!ready()) return;
     abyss.gain.setTargetAtTime(0.7 * black * black, ctx.currentTime, 0.2);
