@@ -1,13 +1,14 @@
 import { Vector3 } from 'three';
 import { BINARY, CANNONS, HOLES, NEON, PLANETS, cometPos, sunAt } from '../game/world.js';
 
-const SHOT = 14, BLEND = { auto: 9, manual: 2.5 }, FOV = 50;
+const SHOT = 14, BLEND = { auto: 9, manual: 2.5, demo: 4 }, FOV = 50;
 const DRIFT = 0.07, ARC = 0.25, FLOAT = 0.025;
 
 // Zero speed and acceleration at both ends, so a transition never starts or stops with a tug.
 const smooth = k => { const x = Math.min(1, Math.max(0, k)); return x * x * x * (x * (x * 6 - 15) + 10); };
 
-export function createCinema(player) {
+// `script` is the demo: [shot, seconds, what to set off as it starts], played in a loop.
+export function createCinema(player, script) {
   const fixed = (name, pos, dist) => ({ name, dist, at: out => out.copy(pos) });
   const shots = [
     fixed('whole map', new Vector3(90, 40, 40), 320),
@@ -21,7 +22,7 @@ export function createCinema(player) {
   ];
   const pos = new Vector3(), look = new Vector3(), at = new Vector3();
   const startLook = new Vector3(), startUp = new Vector3(), UP = new Vector3(0, 1, 0), view = new Vector3();
-  let mode = 'off', index = 0, age = 0, clock = 0, yaw = 0, pitch = 0.35, startFov = FOV, startFar = 14, entering = true;
+  let mode = 'off', beat = 0, index = 0, age = 0, clock = 0, yaw = 0, pitch = 0.35, startFov = FOV, startFar = 14, entering = true;
   // Every shot still fading in, oldest first. Each one stays live, so skipping mid-way bends the path instead of cutting it.
   let layers = [];
 
@@ -30,8 +31,15 @@ export function createCinema(player) {
     age = 0;
     layers.push({ shot: shots[index], age: 0, blend: BLEND[mode], zoom: mode === 'auto' ? 1.2 : 1 });
   };
+  const named = name => shots.findIndex(shot => shot.name === name);
+  const play = i => {
+    beat = i % script.length;
+    const [name, , start] = script[beat];
+    start?.();
+    go(named(name));
+  };
   addEventListener('keydown', e => {
-    if (mode === 'off' || e.repeat) return;
+    if (mode === 'off' || mode === 'demo' || e.repeat) return;
     if (e.code === 'KeyD' || e.code === 'ArrowRight' || e.code === 'Space') go(index + 1);
     if (e.code === 'KeyA' || e.code === 'ArrowLeft') go(index - 1);
   });
@@ -46,7 +54,7 @@ export function createCinema(player) {
         entering = true;
       }
       mode = 'manual';
-      go(shots.findIndex(shot => shot.name === name));
+      go(named(name));
     },
     set mode(value) {
       if (mode === 'off') {
@@ -54,7 +62,8 @@ export function createCinema(player) {
         entering = true;
       }
       mode = value;
-      if (mode !== 'off' && !layers.length) go(0);
+      if (mode === 'demo') play(0);
+      else if (mode !== 'off' && !layers.length) go(0);
     },
     update(camera, input, dt, cometTime) {
       if (entering) {
@@ -70,9 +79,11 @@ export function createCinema(player) {
       }
       clock += dt;
       age += dt;
-      const auto = mode === 'auto';
+      const auto = mode === 'auto' || mode === 'demo';
       if (auto) {
-        if (age > SHOT) go(index + 1);
+        if (mode === 'demo') {
+          if (age > script[beat][1]) play(beat + 1);
+        } else if (age > SHOT) go(index + 1);
         yaw += DRIFT * dt;
         pitch += (0.3 + 0.22 * Math.sin(clock * 0.11) - pitch) * (1 - Math.exp(-0.5 * dt));
         for (const layer of layers) {

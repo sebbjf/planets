@@ -40,7 +40,7 @@ Then open http://localhost:5190.
 
 While holding a comet, the move keys steer it and jump lets go.
 
-Press `P` (or the ••• button) to open the settings panel (teleport, trigger an event and watch it from the cinematic camera, time control, live stats, fly mode, a cinematic camera (automatic tour or manual) and a few physics sliders).
+Press `P` (or the ••• button) to open the settings panel (teleport, trigger an event and watch it from the cinematic camera, time control, live stats, fly mode, a cinematic camera (automatic tour, manual, or an event demo that sets off the big events one after another) and a few physics sliders).
 
 Press `?` (or the ? button, top right) for a short in-game reminder of the controls and events. `H` hides both buttons.
 

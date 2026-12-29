@@ -7,7 +7,7 @@ const SLIDERS = [
   ['gravity', 'Gravity', 5, 70, 1],
   ['dist', 'Camera distance', 6, 30, 0.5],
 ];
-const CINEMA = [['off', 'Off'], ['auto', 'Automatic tour'], ['manual', 'Manual']];
+const CINEMA = [['off', 'Off'], ['auto', 'Automatic tour'], ['demo', 'Event demo'], ['manual', 'Manual']];
 const TIMES = [[0, 'Paused'], [0.25, 'Slow (x0.25)'], [1, 'Normal'], [4, 'Fast (x4)']];
 // Each event and the cinema shot that watches it.
 const EVENTS = {
@@ -80,7 +80,16 @@ export function createPanel(player, debug) {
   document.head.append(style);
   document.body.append(panel, help);
 
-  debug.cinema = createCinema(player);
+  const set = name => () => EVENTS[name][1](player, debug.volcano);
+  // The supernova goes last: it shatters the planet that the disruption needs.
+  debug.cinema = createCinema(player, [
+    ['whole map', 7, () => teleport(player, 0)], // a fresh world on every loop
+    ['black hole', 28, set('tidal disruption')],
+    ['neon', 18, set('kilonova')],
+    ['black hole', 8, set('black hole')],
+    ['white hole', 9],
+    ['supernova', 14, set('supernova')],
+  ]);
   addEventListener('keydown', e => { if (e.code === 'KeyH' && !e.repeat && !e.ctrlKey && !e.metaKey) panel.hidden = help.hidden = !panel.hidden; });
   addEventListener('keydown', e => { if (e.key === '?' && !e.repeat) help.open = !help.open; });
   addEventListener('keydown', e => { if (e.code === 'KeyP' && !e.repeat && !e.ctrlKey && !e.metaKey) panel.open = !panel.open; });
