@@ -97,4 +97,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-if (import.meta.env.DEV) import('./controls/panel.js').then(({ createPanel }) => createPanel(player, debug));
+import('./controls/panel.js').then(({ createPanel }) => createPanel(player, debug));

@@ -2,6 +2,8 @@
 
 Play it at https://sebbjf.github.io/planets/
 
+![A comet sets off a supernova, two neon balls merge in a kilonova and the cube falls into a black hole](media/demo.gif)
+
 > This is a fully experimental project, made to try out Claude Sonnet 5.6 and Claude Opus 5.6.
 
 A small 3D platformer in the browser. You are a cube hopping between spherical planets, each with its own gravity, drawn with an SNES look (192x168 pixels, dithered colors).
@@ -38,7 +40,7 @@ Then open http://localhost:5190.
 
 While holding a comet, the move keys steer it and jump lets go.
 
-In development mode, press `P` to open the settings panel (teleport, time control, live stats, fly mode, a cinematic camera (automatic tour or manual; `H` hides the panel) and a few physics sliders).
+Press `P` (or the ••• button) to open the settings panel (teleport, time control, live stats, fly mode, a cinematic camera (automatic tour or manual; `H` hides the panel) and a few physics sliders).
 
 ## Layout
 
