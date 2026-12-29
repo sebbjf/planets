@@ -40,7 +40,26 @@ Then open http://localhost:5190.
 
 While holding a comet, the move keys steer it and jump lets go.
 
-Press `P` (or the ••• button) to open the settings panel (teleport, time control, live stats, fly mode, a cinematic camera (automatic tour or manual; `H` hides the panel) and a few physics sliders).
+Press `P` (or the ••• button) to open the settings panel (teleport, trigger an event and watch it from the cinematic camera, time control, live stats, fly mode, a cinematic camera (automatic tour or manual) and a few physics sliders).
+
+Press `?` (or the ? button, top right) for a short in-game reminder of the controls and events. `H` hides both buttons.
+
+## Events
+
+The names in brackets are the ones in the settings panel's "Go to" list, a shortcut to reach any of them.
+
+| Event | How to do it |
+| ----- | ------------ |
+| Comet ride | Stand on one of the rings drawn on a planet and jump as the comet passes. The move keys steer it, jump lets go. The longer you ride, the faster it goes. |
+| Drift | Keep jump held for a high jump while a neighbour planet is above you: green ↔ brown (chrome), brown ↔ purple (marble), blue (sea) ↔ yellow (volcano). |
+| Asteroid ride | When the asteroid comes close, drift onto it the same way. It travels between the green planet and the blue one. |
+| Cannon | Walk into the small golden sun and jump. It fires you brown ↔ blue, or green ↔ pink neon. |
+| Supernova | Ride a comet and steer it into a cannon's sun. The sun bursts, shatters the planets nearby and is born again a minute later. |
+| Kilonova | On the neons (cannon on the green planet), jump from one ball to the other four times. They spiral in, throw you off and merge. |
+| Black hole | Ride a comet into it, or let go close by. You come out of the white hole, over the volcano. |
+| Eruption | On the volcano, wait where a rock is about to burst out and it throws you into the air. |
+| Spout | Every 17 seconds the blue planet's sea shoots up to the volcano. Stand where it lands and the steam launches you. |
+| Steam | On the blue planet, stand where a volcano rock hits the sea. |
 
 ## Layout
 
