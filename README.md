@@ -57,6 +57,7 @@ The names in brackets are the ones in the settings panel's "Go to" list, a short
 | Supernova | Ride a comet and steer it into a cannon's sun. The sun bursts, shatters the planets nearby and is born again a minute later. |
 | Kilonova | On the neons (cannon on the green planet), jump from one ball to the other four times. They spiral in, throw you off and merge. |
 | Black hole | Ride a comet into it, or let go close by. You come out of the white hole, over the volcano. |
+| Tidal disruption | Four minutes in, and every five after that, the black hole drags the chrome planet away and tears it into a glowing disk. Watch from afar, or stay on it and fall in. It is back 45 seconds later. |
 | Eruption | On the volcano, wait where a rock is about to burst out and it throws you into the air. |
 | Spout | Every 17 seconds the blue planet's sea shoots up to the volcano. Stand where it lands and the steam launches you. |
 | Steam | On the blue planet, stand where a volcano rock hits the sea. |

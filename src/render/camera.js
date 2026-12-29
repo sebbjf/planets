@@ -3,7 +3,7 @@ import { BINARY, KILO, NOVA, PLANETS, MARBLE, TUNE, upOf, center, wheelTurn } fr
 
 const q = new Quaternion(), flip = new Quaternion();
 
-const TURN = 7;
+const TURN = 7, LEAN = 0.9;
 
 const HARD_LANDING = 29, KICK_TIME = 0.2, KICK = 0.4;
 const SHAKE = 0.7, SHAKE_TIME = 0.6;
@@ -26,6 +26,7 @@ export function createRig(camera, player) {
   const up = upOf(player), goal = up.clone();
   const fwd = transport(MARBLE.pos.clone().setY(0).normalize(), new Vector3(0, 1, 0), up);
   let pitch = 0.6, dist = TUNE.dist, wide = 0;
+  let ground = player.planet, lean = LEAN;
   let kickAge = KICK_TIME, trauma = 0, clock = 0;
   const ray = new Ray(), sphere = new Sphere(), hit = new Vector3();
   const unturn = wheelTurn.clone().invert();
@@ -46,7 +47,11 @@ export function createRig(camera, player) {
     },
     update(dt, input, chase) {
       const side = new Vector3().crossVectors(fwd, up).normalize();
-      const ease = 1 - Math.exp(-TURN * dt);
+      // On a new planet the camera starts turning gently, along with the gravity.
+      if (ground !== player.planet) lean = 0;
+      ground = player.planet;
+      lean = Math.min(LEAN, lean + dt);
+      const ease = 1 - Math.exp(-TURN * (0.15 + 0.85 * (lean / LEAN) ** 2) * dt);
       let turn;
       if (chase) {
         turn = new Quaternion().slerp(rotation(fwd, chase, up), 1 - Math.exp(-4 * dt));

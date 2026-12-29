@@ -1,4 +1,4 @@
-import { PLANETS, HOLES, KILO, NOVA, TUNE, altitude, createPlayer, modeOf } from '../game/world.js';
+import { PLANETS, HOLES, KILO, NOVA, TUNE, altitude, createPlayer, modeOf, startTde } from '../game/world.js';
 import { createCinema } from '../render/cinema.js';
 
 const SLIDERS = [
@@ -14,6 +14,7 @@ const EVENTS = {
   supernova: ['supernova', player => { if (player.novas[0] >= NOVA.rebirth) player.novas[0] = 0; }],
   kilonova: ['neon', player => { if (player.merger.age === Infinity) Object.assign(player.merger, { hops: KILO.hops, age: 0 }); }],
   'black hole': ['black hole', player => teleport(player, 'hole')],
+  'tidal disruption': ['black hole', startTde],
   eruption: ['volcano', (player, volcano) => volcano.erupt()],
 };
 const HELP = [
@@ -25,6 +26,7 @@ const HELP = [
   ['Supernova', 'Steer a comet into that sun'],
   ['Kilonova', 'Hop four times between the two neon balls'],
   ['Black hole', 'Ride a comet into it'],
+  ['Disruption', 'Every five minutes the black hole tears the chrome planet apart. Ride it down, or watch from afar'],
   ['Steam', 'Stand where the spout or a volcano rock lands'],
 ];
 

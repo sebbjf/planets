@@ -1,4 +1,4 @@
-import { BINARY, BOOM, CANNONS, CLASH, HOLES, NEON, NOVA, TUNE, sunAt, altitude, cometPos, tide, upOf } from '../game/world.js';
+import { TDE, BINARY, BOOM, CANNONS, CLASH, HOLES, NEON, NOVA, TUNE, sunAt, altitude, cometPos, tide, upOf } from '../game/world.js';
 import { sfx } from './sound.js';
 import { Vector3 } from 'three';
 
@@ -44,6 +44,12 @@ export function createFeedback({ rig, dust, fear, volcano }) {
     if (events.has('supernova')) { fear.flash(); rig.shake(1); sfx.nova(); }
     if (events.has('hop')) { rig.shake(0.3 + 0.15 * player.merger.hops); sfx.boom(20 - 5 * player.merger.hops); }
     if (events.has('merger')) { if (player.pos.distanceTo(BINARY.center) < 200) fear.flash(); rig.shake(1); sfx.nova(); }
+    if (events.has('torn')) {
+      const near = Math.max(0, 1 - player.pos.distanceTo(HOLES.black) / 300);
+      rig.shake(near);
+      sfx.rumble(near);
+      sfx.boom(40 * (1 - near));
+    }
     if (events.has('wave')) { rig.shake(0.8); sfx.rumble(0.8); }
     if (events.has('spit')) { fear.flash(); rig.shake(1); sfx.blast(); }
   }
@@ -73,6 +79,12 @@ export function createFeedback({ rig, dust, fear, volcano }) {
       rig.shake(k);
       if (rumble <= 0) { sfx.rumble(k); rumble = 0.1; }
     });
+    // The chrome planet groans as the black hole drags it away with you on top.
+    if (player.tde < TDE.approach && player.planet === TDE.planet && player.grounded) {
+      const k = 0.15 + 0.5 * player.tde / TDE.approach;
+      rig.shake(k);
+      if (rumble <= 0) { sfx.rumble(k); rumble = 0.3; }
+    }
     const pull = player.warp > 0 ? 1 - 0.7 * player.warp / HOLES.warp : tide(player.pos);
     if (pull > 0.02) {
       rig.shake(0.2 + 0.8 * pull);

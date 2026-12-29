@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Vector3, Object3D } from 'three';
-import { GREEN, CHROME, MARBLE, SEA, VOLCANO, DONUT, NEON, BINARY, ASTEROID, COMETS, CANNONS, muzzle, PLANETS, ROUTES, TUNE, createPlayer, step, tick, createClock, cometAt, cometPos, altitude, center, movePlanets, upOf, createVolcano, BOOM, STEAM, SPOUT, HOLES, holePull, escape, clockRate , buzz, NOVA, sunAt, KILO, spread, chirp } from '../src/game/world.js';
+import { GREEN, CHROME, MARBLE, SEA, VOLCANO, DONUT, NEON, BINARY, ASTEROID, COMETS, CANNONS, muzzle, PLANETS, ROUTES, TUNE, createPlayer, step, tick, createClock, cometAt, cometPos, altitude, center, movePlanets, upOf, createVolcano, BOOM, STEAM, SPOUT, HOLES, holePull, escape, clockRate , buzz, NOVA, sunAt, KILO, spread, chirp, TDE, startTde } from '../src/game/world.js';
 import { createSea } from '../src/game/water.js';
 import { fallAt } from '../src/render/holes.js';
 import { reachAt } from '../src/render/nova.js';
@@ -605,3 +605,69 @@ console.log('OK: kilonova');
   }
 }
 console.log('OK: forced eruption');
+
+{
+  // The handover of gravity: however you change planet in the air, your acceleration never jumps.
+  movePlanets(0, createPlayer());
+  for (const [a, b] of ROUTES) {
+    const s = towards(a, b), was = new Vector3(), last = new Vector3(), now = new Vector3();
+    s.cooldown = 99;
+    let switched = Infinity, worst = 0;
+    for (let i = 0; i < 10 / DT && !(i > 10 && s.grounded); i++) {
+      const from = s.planet;
+      was.copy(s.vel);
+      step(s, { move: none, jumpHeld: true, jumpPressed: !i }, DT, 0);
+      now.subVectors(s.vel, was).divideScalar(DT);
+      if (s.planet !== from) switched = 0;
+      if (switched++ < 30 && !s.grounded) worst = Math.max(worst, now.distanceTo(last));
+      last.copy(now);
+    }
+    assert.ok(switched < Infinity && s.planet === b, `never reached ${b.name}`);
+    assert.ok(worst < 6, `tug of ${worst.toFixed(1)} from ${a.name} to ${b.name}`);
+  }
+}
+console.log('OK: smooth gravity');
+
+{
+  const idle = { move: none, jumpHeld: false, jumpPressed: false };
+  for (let start = 0; start < 1200; start += 10) {
+    const s = createPlayer(), clock = { time: start, comet: 0 };
+    startTde(s);
+    const last = new Vector3(), step = new Vector3(), before = new Vector3();
+    for (let i = 0; s.tde < TDE.approach; i++) {
+      s.cooldown = 99;
+      movePlanets(clock.time, s);
+      for (const p of PLANETS) if (p !== CHROME) assert.ok(altitude(CHROME.pos, p) > CHROME.r + 1, `chrome hits ${p.name} (${start} s, age ${s.tde.toFixed(1)})`);
+      step.subVectors(CHROME.pos, last);
+      if (i > 1) assert.ok(step.distanceTo(before) < 0.02, 'chrome lurches');
+      before.copy(step);
+      last.copy(CHROME.pos);
+      s.tde += DT * 2;
+      clock.time += DT * 2;
+    }
+    assert.ok(Math.abs(last.distanceTo(HOLES.black) - TDE.tear) < 1, 'chrome does not reach the hole');
+  }
+
+  // Whoever stays on it goes down the hole, and it comes back to its orbit.
+  const s = createPlayer(CHROME), clock = createClock(), seen = new Set();
+  clock.time = TDE.first - 1;
+  while (clock.time < TDE.first + TDE.approach + TDE.rest + 60 && (s.tde !== Infinity || clock.time < TDE.first + 1)) {
+    if (s.warp <= 0) s.cooldown = 99;
+    tick(clock, s, idle, DT);
+    for (const e of s.events) seen.add(e);
+    if (s.tde < TDE.approach - 0.1) assert.ok(s.grounded && s.planet === CHROME, 'chrome leaves you behind');
+  }
+  assert.ok(seen.has('torn') && seen.has('swallow') && seen.has('spit'), `events: ${[...seen]}`);
+  assert.ok(!s.wrecked.has(CHROME) && s.tde === Infinity, 'chrome never comes back');
+  movePlanets(clock.time, s);
+  assert.ok(Math.abs(CHROME.pos.length() - 74.5) < 1, 'chrome comes back elsewhere');
+
+  // A supernova that breaks it first calls the event off.
+  const t = createPlayer();
+  startTde(t);
+  t.novas[0] = NOVA.collapse;
+  run(t, 2);
+  assert.ok(t.tde === Infinity && t.wrecked.has(CHROME), 'the hole eats rubble');
+  movePlanets(0, createPlayer());
+}
+console.log('OK: tidal disruption');

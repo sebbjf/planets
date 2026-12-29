@@ -149,15 +149,70 @@ export function movePlanets(t, s) {
   VOLCANO.pos.copy(moon(t)).applyQuaternion(wheelTurn).add(SEA.pos);
   ferry(t);
   binary(t, s.merger);
+  if (s.tde < TDE.approach) lure(s.tde);
   if (modeOf(s) !== 'walk') return;
   s.pos.sub(before);
   if (s.planet.ring) s.pos.applyQuaternion(undo.premultiply(wheelTurn));
   s.pos.add(s.planet.pos);
 }
 
+// A tidal disruption event: every so often the black hole drags the chrome planet off its orbit and past itself, and
+// the tides tear it into a stream that feeds the disk. Later it gathers again where it used to be.
+export const TDE = { planet: CHROME, first: 240, every: 300, approach: 16, tear: 70, dive: 45, rest: 45, grow: 4 };
+const smooth = k => k * k * (3 - 2 * k);
+const FALL = 1 / 60;
+let infall = null;
+export const tornVel = v(0, 0, 0);
+// The parabolic orbit that ends at TDE.tear in the plane of the disk, followed backwards in time.
+function plunge() {
+  const { black, axis, gm } = HOLES, { tear, dive, approach } = TDE;
+  const out = v(1, 0, 0).cross(axis).normalize(), ahead = axis.clone().cross(out), speed = Math.sqrt(2 * gm / tear);
+  if (out.z > 0) { out.negate(); ahead.negate(); }
+  tornVel.copy(ahead).multiplyScalar(speed * Math.sqrt(dive / tear)).addScaledVector(out, -speed * Math.sqrt(1 - dive / tear));
+  const pos = out.multiplyScalar(tear).add(black), vel = tornVel.clone(), path = [pos.clone()];
+  for (let i = 0; i <= approach / FALL; i++) {
+    vel.addScaledVector(holePull(black, pos, vel), -FALL);
+    path.push(pos.addScaledVector(vel, -FALL).clone());
+  }
+  return path;
+}
+const swing = new Quaternion(), still = new Quaternion(), goal = new Vector3();
+// From its orbit to that one, turning around the green planet so that it never cuts through it.
+function lure(age) {
+  infall ??= plunge();
+  const { pos } = TDE.planet, back = (TDE.approach - age) / FALL, i = Math.floor(back), k = smooth(age / TDE.approach);
+  goal.lerpVectors(infall[i], infall[i + 1], back - i).sub(GREEN.pos);
+  pos.sub(GREEN.pos);
+  const far = pos.length() + (goal.length() - pos.length()) * k;
+  swing.setFromUnitVectors(pos.normalize(), goal.normalize());
+  pos.applyQuaternion(still.identity().slerp(swing, k)).multiplyScalar(far).add(GREEN.pos);
+}
+function devour(s, dt) {
+  const { planet, approach, rest } = TDE;
+  if (s.tde === Infinity) return;
+  // A supernova got there first.
+  if (s.tde < approach && s.wrecked.has(planet)) return void (s.tde = Infinity);
+  const was = s.tde;
+  s.tde += dt;
+  if (was < approach && s.tde >= approach) {
+    // Thrown from the outer side: whoever is still on it falls into the hole.
+    s.wrecked.set(planet, { torn: true, from: planet.pos.clone().multiplyScalar(2).sub(HOLES.black), pos: planet.pos.clone() });
+    s.events.add('torn');
+  }
+  if (s.tde >= approach + rest) {
+    s.wrecked.delete(planet);
+    s.tde = Infinity;
+  }
+}
+export function startTde(s) {
+  if (s.tde === Infinity && !s.wrecked.has(TDE.planet)) s.tde = 0;
+}
+
 export const createClock = (comet = 0) => ({ time: 0, comet });
 
 export function tick(clock, s, input, dt, volcano) {
+  const due = clock.time - TDE.first;
+  if (due >= 0 && due % TDE.every < dt) startTde(s);
   movePlanets(clock.time, s);
   summon(clock, s);
   step(s, input, dt * clockRate(s), clock.comet);
@@ -212,6 +267,8 @@ export const TUNE = {
   hang: 0.5,
   hangSpeed: 2,
   maxFall: 32,
+  settle: 0.5,
+  letGo: 0.12,
   switchMargin: 0.3,
   coyote: 0.1,
   buffer: 0.12,
@@ -254,7 +311,7 @@ export function sunAt([from, to], out = new Vector3()) {
 }
 // The front shatters every planet it reaches, out to NOVA.kill. They come back together when that sun is born again.
 function wreck(s) {
-  for (const [p, { i }] of s.wrecked) if (s.novas[i] >= NOVA.rebirth) s.wrecked.delete(p);
+  for (const [p, { i, torn }] of s.wrecked) if (!torn && s.novas[i] >= NOVA.rebirth) s.wrecked.delete(p);
   s.novas.forEach((age, i) => {
     const front = Math.min(NOVA.kill, NOVA.speed * (age - NOVA.collapse));
     if (age >= NOVA.rebirth || front <= 0) return;
@@ -467,6 +524,9 @@ export function createPlayer(planet = GREEN, dir = v(0, 1, 0)) {
     novas: CANNONS.map(() => Infinity),
     merger: createMerger(),
     wrecked: new Map(),
+    tde: Infinity,
+    // The planet pulling on you, the pull it took over from and how far along that handover is.
+    puller: planet, pull: v(0, 0, 0), pulled: v(0, 0, 0), settled: 1,
   };
 }
 
@@ -474,6 +534,7 @@ export function step(s, input, dt, t) {
   const rode = s.riding !== null, warped = s.warp > 0;
   s.events.clear();
   coalesce(s, dt);
+  devour(s, dt);
   advance(s, input, dt, t);
   hop(s);
   if ((s.riding !== null) !== rode) s.events.add(rode ? 'release' : 'grab');
@@ -486,6 +547,9 @@ function advance(s, input, dt, t) {
   s.buffer = input.jumpPressed ? T.buffer : s.buffer - dt;
   s.cooldown -= dt;
   s.impact = 0;
+  // Out in the void nothing pulls, so the next planet starts from zero.
+  if (T.fly) Object.assign(s, { puller: s.planet, settled: 1 });
+  else if (!['walk', 'flung'].includes(modeOf(s))) { s.puller = null; s.pull.set(0, 0, 0); }
   s.novas.forEach((age, i) => {
     s.novas[i] = age + dt;
     if (age < NOVA.collapse && age + dt >= NOVA.collapse) s.events.add('supernova');
@@ -592,6 +656,17 @@ function advance(s, input, dt, t) {
     else s.vel.multiplyScalar(Math.exp(-0.4 * dt));
     s.pos.addScaledVector(s.vel, dt);
   } else {
+    // Gravity passes from one planet to the next little by little, never in one tug.
+    if (s.grounded) Object.assign(s, { puller: s.planet, settled: 1 });
+    else if (s.puller !== s.planet) {
+      s.pulled.copy(s.pull);
+      Object.assign(s, { puller: s.planet, settled: 0 });
+    }
+    s.settled = Math.min(1, s.settled + dt / T.settle);
+    // The old planet lets go at once, or it would drag you back from halfway; the new one takes its time.
+    const hold = smooth(s.settled), old = 1 - smooth(Math.min(1, s.settled * T.settle / T.letGo));
+    s.pull.copy(s.pulled).multiplyScalar(old).addScaledVector(up, -hold);
+    if (old > 0) s.vel.addScaledVector(s.pulled, T.gravity * old * dt);
     rise = s.vel.dot(up);
     const flat = s.vel.clone().addScaledVector(up, -rise);
     if (!s.flung) {
@@ -614,7 +689,7 @@ function advance(s, input, dt, t) {
       else if (!input.jumpHeld) g = T.release;
     }
     const rising = !s.grounded && rise > 0;
-    rise = Math.max(rise - T.gravity * g * dt, -T.maxFall);
+    rise = Math.max(rise - T.gravity * g * hold * dt, -T.maxFall);
     if (rising && rise <= 0 && input.jumpHeld && !s.flung) {
       s.drift = s.aimed && s.aimed !== s.planet ? s.aimed : neighbour(s, up);
       s.pace = T.drift;

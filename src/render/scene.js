@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { CANNONS, COMETS, PLANETS, GREEN, CHROME, MARBLE, SEA, VOLCANO, ROUTES, TUNE, muzzle, center, cometPos, upOf, wheelTurn, NEON, CLASH, BINARY } from '../game/world.js';
 import { water, marble, fire, tick } from './effects.js';
 import { glowShell, ground, plasma } from './surfaces.js';
-import { createHoles } from './holes.js';
+import { createHoles, flare as feast } from './holes.js';
+import { createTde } from './tde.js';
 import { createNovas } from './nova.js';
 import { createKilonova } from './kilonova.js';
 import { createTide } from './tide.js';
@@ -340,7 +341,7 @@ export function createScene(volcano, render) {
     return { base, heart, spin };
   };
   const cannons = CANNONS.map(sunlet);
-  const novas = createNovas(scene), kilonova = createKilonova(scene, NEON.map(meshOf));
+  const novas = createNovas(scene), kilonova = createKilonova(scene, NEON.map(meshOf)), tde = createTde(scene, chrome, feast);
 
   // Gas torn off by the tides. Each grain only feels the gravity of the two balls, with the masses their orbit
   // implies (Kepler, shared by volume), so streams bend, wrap around and fall back on their own.
@@ -510,7 +511,7 @@ export function createScene(volcano, render) {
   const sea = water(meshOf(SEA), SEA.r, glow);
   const flicker = fire(meshOf(VOLCANO), VOLCANO.r, randomDir, volcano);
 
-  const moveComet = (t, cometT, s) => {
+  const moveComet = (t, cometT, s, eye) => {
     tick(t);
     meshes.forEach((m, i) => {
       m.position.copy(PLANETS[i].pos);
@@ -528,10 +529,11 @@ export function createScene(volcano, render) {
     });
     novas(t, s, cannons);
     meshes.forEach((m, i) => { m.visible = !s.wrecked.has(PLANETS[i]); });
+    tde(s, eye);
     sealine.visible = !s.wrecked.has(SEA) && !s.wrecked.has(VOLCANO);
     if (NEON.some(p => s.wrecked.has(p))) for (const m of [gas, flash, ...waves.map(w => w.mesh)]) m.visible = false;
     else gas.visible = true;
-    mirror.position.copy(CHROME.pos);
+    mirror.position.copy(chrome.position);
     const stretch = 1 + s.charge;
     flicker(t);
     orbit(t);
@@ -619,7 +621,8 @@ export function createScene(volcano, render) {
 
   const bridges = createBridges(scene), dust = createDust(scene), holes = createHoles(scene);
   const FRONT = new THREE.Vector3(0, 0, 1), up = new THREE.Vector3();
-  let bob = 0, spin = 0;
+  let bob = 0, spin = 0, stood = null, tilt = 1;
+  const held = new THREE.Quaternion();
 
   const draw = ({ player: s, time, cometTime, elapsed, facing, squash, riderUp, camera }) => {
     bob += (lift(s) - bob) * (1 - Math.exp(-15 * elapsed));
@@ -627,6 +630,11 @@ export function createScene(volcano, render) {
     if (pull > 0) spin += elapsed * (2 + 14 * pull);
     spaghetti(pull);
     cubePose(player, s, { facing, squash, bob, riderUp, spin });
+    // The cube leans over to its new ground instead of flipping.
+    if (stood !== s.planet) tilt = stood ? 0 : 1;
+    stood = s.planet;
+    tilt = Math.min(1, tilt + elapsed / 0.6);
+    player.quaternion.copy(held.slerp(player.quaternion, pull > 0 ? 1 : tilt * tilt));
     beam.visible = s.light && !!s.drift;
     player.visible = !beam.visible;
     if (beam.visible) {
@@ -638,7 +646,7 @@ export function createScene(volcano, render) {
     center(s.planet, s.pos, shadow.position).addScaledVector(up, s.planet.r + 0.06 + bob);
     shadow.quaternion.setFromUnitVectors(FRONT, up);
     shadow.visible = shadowShows(s);
-    moveComet(time, cometTime, s);
+    moveComet(time, cometTime, s, camera.position);
     const padded = bridges(time, elapsed, s);
     holes.update(time, s);
     dust.update(elapsed, camera);

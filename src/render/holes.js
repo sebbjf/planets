@@ -3,29 +3,31 @@ import { HOLES } from '../game/world.js';
 import { NOISE } from './effects.js';
 
 const time = { value: 0 };
+// How much a planet being swallowed lights up the disk, from 0 to 1.
+export const flare = { value: 0 };
 const BASE = 1.6;
 
 const REACH = 7;
 function lens(hole, isBlack) {
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(REACH * HOLES.rs, 32, 24), new THREE.ShaderMaterial({
-    uniforms: { time, hole: { value: hole }, axis: { value: HOLES.axis } },
+    uniforms: { time, flare, hole: { value: hole }, axis: { value: HOLES.axis } },
     defines: {
       REACH: REACH.toFixed(2), RS: HOLES.rs.toFixed(2), IN: (HOLES.disk[0] / HOLES.rs).toFixed(2), OUT: (HOLES.disk[1] / HOLES.rs).toFixed(2),
       SPIN: Math.sqrt(HOLES.gm / HOLES.rs ** 3).toFixed(4), BLACK: isBlack ? 1 : 0,
     },
     vertexShader: `varying vec3 world; void main() { vec4 w = modelMatrix * vec4(position, 1.0); world = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
-      uniform float time; uniform vec3 hole, axis; varying vec3 world;
+      uniform float time, flare; uniform vec3 hole, axis; varying vec3 world;
       vec3 glow(vec3 p, float r, float turn) {
         float heat = pow(r, -0.75) * pow(1.0 - sqrt(IN / r), 0.25) / 0.214;
         float shift = sqrt(1.0 - 1.5 / r) / (1.0 - sqrt(0.5 / (r * r * r)) * turn);
-        float t = heat * shift, ring = floor(r * 6.0);
+        float t = heat * shift * (1.0 + 0.25 * flare), ring = floor(r * 6.0);
         vec3 x = normalize(cross(axis, vec3(0.0, 0.0, 1.0))), y = cross(axis, x);
         float a = atan(dot(p, y), dot(p, x)) - time * SPIN * pow((ring + 0.5) / 6.0, -1.5);
         float streak = 0.65 + 0.35 * sin(a * 3.0 + ring * 2.4) * sin(a * 7.0 - ring * 5.0);
         vec3 tint = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.55, 0.2), smoothstep(0.5, 0.95, t));
         tint = mix(tint, vec3(0.85, 0.92, 1.0), smoothstep(0.95, 1.6, t));
-        return tint * min(t * t * t * t, 4.0) * streak * smoothstep(OUT, OUT - 0.8, r);
+        return tint * min(t * t * t * t, 4.0 + flare) * streak * smoothstep(OUT, OUT - 0.8, r);
       }
       void main() {
         vec3 p = (cameraPosition - hole) / RS, d = normalize(world - cameraPosition);

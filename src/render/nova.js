@@ -165,8 +165,8 @@ export function createNovas(scene) {
   const away = new THREE.Vector3(), home = new THREE.Vector3();
   const shatter = s => rubble.forEach(({ p, mesh, bits }) => {
     const hit = s.wrecked.get(p);
-    mesh.visible = !!hit;
-    if (!hit) return;
+    mesh.visible = !!hit && !hit.torn;
+    if (!mesh.visible) return;
     const age = s.novas[hit.i], since = age - hit.at, born = THREE.MathUtils.smoothstep(age, NOVA.rebirth - 4, NOVA.rebirth);
     away.copy(hit.pos).sub(hit.from).normalize();
     bits.forEach(({ at, drift, size }, k) => {

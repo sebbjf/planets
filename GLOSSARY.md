@@ -70,6 +70,10 @@ What a cannon's sun does when you steer a comet into it: it swells into a red gi
 **Kilonova**:
 What the two neons do after four hops: every hop shrinks their orbit until they spiral in, throw you off and merge, sending out a wave that tosses you wherever you stand. They stay as one ball for a while and split again.
 
+**Tidal disruption**:
+What the black hole does to the chrome planet every so often: it drags it off its orbit, stretches it and tears it into a stream that wraps around and lights up the disk. The planet later comes back where it was. Whoever is still on it falls into the hole.
+_Avoid_: TDE (only in the code)
+
 **Eruption**:
 A burning rock bursting out of the volcano. It throws you if you stand where it comes out.
 
