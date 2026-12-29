@@ -76,7 +76,7 @@ function frame(now) {
   const { time, comet: cometTime } = clock;
   fear(time, elapsed, player);
   const filming = debug.cinema?.active;
-  if (filming) debug.cinema.update(camera, input, elapsed, cometTime);
+  if (filming) debug.cinema.update(camera, input, elapsed, cometTime, elapsed * debug.timeScale);
   else {
     // Thrown off the neons, you float away facing the merger.
     const merged = player.merger.age - KILO.spiral, watch = (player.flung || player.adrift > 0) && merged > -3 && merged < 6;

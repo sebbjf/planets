@@ -23,7 +23,8 @@ export function createSnesRenderer(canvas) {
         vec2 off = gl_FragCoord.xy / vec2(size) - wave.zw;
         vec2 rim = gl_FragCoord.xy / vec2(size);
         rim = smoothstep(0.0, 0.12, min(rim, 1.0 - rim)); // nothing to show past the edges
-        off *= vec2(1.0, -1.0) * rim * wave.x * sin(length(off) * 28.0 - wave.y);
+        // It grows away from the source, but only so far, or one well off the screen would shred the picture.
+        off *= vec2(1.0, -1.0) * rim * wave.x * sin(length(off) * 28.0 - wave.y) / max(1.0, length(off));
         ivec2 at = clamp(ivec2(gl_FragCoord.xy + off * vec2(size)), ivec2(0), size - 1);
         vec2 p = gl_FragCoord.xy / vec2(size) - 0.5;
         float r = length(p);

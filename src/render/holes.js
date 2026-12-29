@@ -203,7 +203,8 @@ export function createHoles(scene) {
   for (const [{ group }, pos] of effects) {
     group.position.copy(pos);
     group.scale.setScalar(big);
-    group.traverse(m => { m.renderOrder = 2; }); // over the lens
+    // Over the lens. Not on the group itself: that would also put it over the tunnel.
+    group.traverse(m => { if (!m.isGroup) m.renderOrder = 2; });
     scene.add(group);
   }
   for (const [{ group }] of effects.slice(0, 2)) group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), HOLES.axis);

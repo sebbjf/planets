@@ -35,8 +35,17 @@ function teleport(player, target) {
     Object.assign(player, createPlayer(PLANETS[target]));
     return;
   }
-  Object.assign(player, createPlayer(), { grounded: false });
+  // Only the cube moves: whatever is going off elsewhere carries on.
+  const { novas, merger, wrecked, tde } = player;
+  Object.assign(player, createPlayer(), { grounded: false, novas, merger, wrecked, tde });
   player.pos.copy(HOLES.black).x += 30;
+}
+// Drops the cube between the camera and the black hole, far enough for the camera to catch up with it on the way down,
+// and off the plane of the disk, which would sweep it into orbit.
+function drop(player, view) {
+  teleport(player, 'hole');
+  player.pos.copy(HOLES.black).addScaledVector(view, 57).addScaledVector(HOLES.axis, 8 * (Math.sign(view.dot(HOLES.axis)) || 1));
+  player.pos.sub(HOLES.black).setLength(58).add(HOLES.black);
 }
 
 export function createPanel(player, debug) {
@@ -83,12 +92,13 @@ export function createPanel(player, debug) {
   const set = name => () => EVENTS[name][1](player, debug.volcano);
   // The supernova goes last: it shatters the planet that the disruption needs.
   debug.cinema = createCinema(player, [
-    ['whole map', 7, () => teleport(player, 0)], // a fresh world on every loop
-    ['black hole', 28, set('tidal disruption')],
-    ['neon', 18, set('kilonova')],
-    ['black hole', 8, set('black hole')],
-    ['white hole', 9],
-    ['supernova', 14, set('supernova')],
+    ['whole map', 5, () => teleport(player, 0)], // a fresh world on every loop
+    ['chrome', 11.5, set('tidal disruption')], // along with the planet; the camera must leave it before it is torn
+    ['black hole', 18.5],
+    ['neon', 19, set('kilonova')],
+    ['cube', 15, view => drop(player, view)], // down the black hole and out of the white one
+    ['supernova', 3], // the camera gets there first
+    ['supernova', 15, set('supernova')],
   ]);
   addEventListener('keydown', e => { if (e.code === 'KeyH' && !e.repeat && !e.ctrlKey && !e.metaKey) panel.hidden = help.hidden = !panel.hidden; });
   addEventListener('keydown', e => { if (e.key === '?' && !e.repeat) help.open = !help.open; });

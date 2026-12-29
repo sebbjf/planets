@@ -2,12 +2,12 @@ import { Vector3 } from 'three';
 import { BINARY, CANNONS, HOLES, NEON, PLANETS, cometPos, sunAt } from '../game/world.js';
 
 const SHOT = 14, BLEND = { auto: 9, manual: 2.5, demo: 4 }, FOV = 50;
-const DRIFT = 0.07, ARC = 0.25, FLOAT = 0.025;
+const FADE = 0.8, DRIFT = 0.07, ARC = 0.25, FLOAT = 0.025;
 
 // Zero speed and acceleration at both ends, so a transition never starts or stops with a tug.
 const smooth = k => { const x = Math.min(1, Math.max(0, k)); return x * x * x * (x * (x * 6 - 15) + 10); };
 
-// `script` is the demo: [shot, seconds, what to set off as it starts], played in a loop.
+// `script` is the demo: [shot, seconds, what to set off as it starts], played in a loop that fades through black.
 export function createCinema(player, script) {
   const fixed = (name, pos, dist) => ({ name, dist, at: out => out.copy(pos) });
   const shots = [
@@ -20,6 +20,7 @@ export function createCinema(player, script) {
     fixed('black hole', HOLES.black, 130),
     fixed('white hole', HOLES.white, 90),
   ];
+  const screen = document.getElementById('screen');
   const pos = new Vector3(), look = new Vector3(), at = new Vector3();
   const startLook = new Vector3(), startUp = new Vector3(), UP = new Vector3(0, 1, 0), view = new Vector3();
   let mode = 'off', beat = 0, index = 0, age = 0, clock = 0, yaw = 0, pitch = 0.35, startFov = FOV, startFar = 14, entering = true;
@@ -35,8 +36,10 @@ export function createCinema(player, script) {
   const play = i => {
     beat = i % script.length;
     const [name, , start] = script[beat];
-    start?.();
-    go(named(name));
+    start?.(view);
+    // Two beats in a row on the same shot: the camera stays put.
+    if (i > 0 && shots[index].name === name) age = 0;
+    else go(named(name));
   };
   addEventListener('keydown', e => {
     if (mode === 'off' || mode === 'demo' || e.repeat) return;
@@ -54,6 +57,7 @@ export function createCinema(player, script) {
         entering = true;
       }
       mode = 'manual';
+      screen.style.opacity = 1;
       go(named(name));
     },
     set mode(value) {
@@ -62,10 +66,12 @@ export function createCinema(player, script) {
         entering = true;
       }
       mode = value;
+      screen.style.opacity = 1;
       if (mode === 'demo') play(0);
       else if (mode !== 'off' && !layers.length) go(0);
     },
-    update(camera, input, dt, cometTime) {
+    // `worldDt` is the time that went by in the world, which the panel can slow down or stop: the demo follows it.
+    update(camera, input, dt, cometTime, worldDt = dt) {
       if (entering) {
         entering = false;
         clock = 0;
@@ -78,11 +84,13 @@ export function createCinema(player, script) {
         pitch = Math.asin(Math.min(0.96, Math.max(-0.96, view.y)));
       }
       clock += dt;
-      age += dt;
+      age += mode === 'demo' ? worldDt : dt;
       const auto = mode === 'auto' || mode === 'demo';
       if (auto) {
         if (mode === 'demo') {
           if (age > script[beat][1]) play(beat + 1);
+          const left = beat === 0 ? age : beat === script.length - 1 ? script[beat][1] - age : FADE;
+          screen.style.opacity = Math.min(1, Math.max(0, left / FADE));
         } else if (age > SHOT) go(index + 1);
         yaw += DRIFT * dt;
         pitch += (0.3 + 0.22 * Math.sin(clock * 0.11) - pitch) * (1 - Math.exp(-0.5 * dt));
