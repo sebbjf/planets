@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HOLES, TDE, TUNE, altitude, holePull, tornVel } from '../game/world.js';
+import { HOLES, TDE, altitude, holePull, tornVel } from '../game/world.js';
 import { beam } from './bursts.js';
 import { lensed } from './holes.js';
 
@@ -8,8 +8,10 @@ const GRAINS = 4000, STRETCH = 2.6, STEP = 1 / 60, UP = new THREE.Vector3(0, 1, 
 const { black, axis, gm, rs } = HOLES, C2 = 2 * gm / rs, C = Math.sqrt(C2), ISCO = 3 * rs;
 const { planet, approach, rest, grow } = TDE;
 
-// The Roche limit, where the tide beats the planet's own gravity (what pulls you down on it). Until there it holds.
-export const ROCHE = 2.44 * planet.r * Math.cbrt(gm / (TUNE.gravity * planet.r ** 2));
+// The Roche limit, where the tide beats the planet's own gravity. Until there it holds.
+// Its own constant, not TUNE.gravity: how floaty your jump feels must not move where it breaks.
+const SELF_GRAVITY = 16;
+export const ROCHE = 2.44 * planet.r * Math.cbrt(gm / (SELF_GRAVITY * planet.r ** 2));
 
 const pull = new THREE.Vector3(), radial = new THREE.Vector3(), round = new THREE.Vector3(), turn = new THREE.Vector3();
 function energy({ pos, vel }) {
