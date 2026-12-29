@@ -158,7 +158,7 @@ export function movePlanets(t, s) {
 
 // A tidal disruption event: every so often the black hole drags the chrome planet off its orbit and past itself, and
 // the tides tear it into a stream that feeds the disk. Later it gathers again where it used to be.
-export const TDE = { planet: CHROME, first: 240, every: 300, approach: 16, tear: 70, dive: 45, rest: 45, grow: 4 };
+export const TDE = { planet: CHROME, first: 240, every: 300, approach: 16, tear: 70, dive: 46, rest: 45, grow: 4 };
 const smooth = k => k * k * (3 - 2 * k);
 const FALL = 1 / 60;
 let infall = null;

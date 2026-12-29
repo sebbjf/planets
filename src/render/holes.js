@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HOLES } from '../game/world.js';
 import { NOISE } from './effects.js';
+import { HEIGHT, WIDTH } from './snes.js';
 
 const time = { value: 0 };
 // How much a planet being swallowed lights up the disk, from 0 to 1.
@@ -8,16 +9,41 @@ export const flare = { value: 0 };
 const BASE = 1.6;
 
 const REACH = 7;
+const { rs } = HOLES, SHADOW = Math.sqrt(27) / 2 * rs;
+const ray = new THREE.Vector3(), off = new THREE.Vector3();
+// Where the hole's gravity makes you see something: the two images of a point lens, which join in a ring when it is
+// right behind. `side` is 1 for the outer image and -1 for the one on the other side. Returns how much brighter it looks.
+export function lensed(pos, eye, sight, deep, side, out) {
+  ray.subVectors(pos, eye);
+  const along = ray.dot(sight);
+  if (along <= deep) {
+    out.copy(pos);
+    // In front there is only one image, and the shadow is behind it.
+    return side > 0 ? 1 : 0;
+  }
+  const ring2 = 2 * rs * (along - deep) / (deep * along);
+  off.copy(ray).addScaledVector(sight, -along);
+  const wide = off.length() || 1e-6, beta = wide / along, root = Math.sqrt(beta * beta + 4 * ring2), theta = (beta + side * root) / 2;
+  out.copy(eye).addScaledVector(sight, along).addScaledVector(off, theta * along / wide);
+  if (Math.abs(theta) * deep < SHADOW) return 0;
+  const u2 = beta * beta / ring2, u = Math.sqrt(u2);
+  return Math.min(4, (u2 + 2) / (2 * u * Math.sqrt(u2 + 4)) + side / 2);
+}
+
+// What was drawn before the lens: it looks up there where each bent ray ends up.
+const behind = new THREE.FramebufferTexture(WIDTH, HEIGHT);
+behind.type = THREE.HalfFloatType;
+behind.minFilter = behind.magFilter = THREE.LinearFilter;
 function lens(hole, isBlack) {
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(REACH * HOLES.rs, 32, 24), new THREE.ShaderMaterial({
-    uniforms: { time, flare, hole: { value: hole }, axis: { value: HOLES.axis } },
+    uniforms: { time, flare, behind: { value: behind }, bends: { value: 0 }, hole: { value: hole }, axis: { value: HOLES.axis } },
     defines: {
       REACH: REACH.toFixed(2), RS: HOLES.rs.toFixed(2), IN: (HOLES.disk[0] / HOLES.rs).toFixed(2), OUT: (HOLES.disk[1] / HOLES.rs).toFixed(2),
       SPIN: Math.sqrt(HOLES.gm / HOLES.rs ** 3).toFixed(4), BLACK: isBlack ? 1 : 0,
     },
     vertexShader: `varying vec3 world; void main() { vec4 w = modelMatrix * vec4(position, 1.0); world = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
-      uniform float time, flare; uniform vec3 hole, axis; varying vec3 world;
+      uniform float time, flare, bends; uniform vec3 hole, axis; uniform sampler2D behind; uniform mat4 projectionMatrix; varying vec3 world;
       vec3 glow(vec3 p, float r, float turn) {
         float heat = pow(r, -0.75) * pow(1.0 - sqrt(IN / r), 0.25) / 0.214;
         float shift = sqrt(1.0 - 1.5 / r) / (1.0 - sqrt(0.5 / (r * r * r)) * turn);
@@ -33,7 +59,7 @@ function lens(hole, isBlack) {
         vec3 p = (cameraPosition - hole) / RS, d = normalize(world - cameraPosition);
         float b = dot(p, d), in2 = b * b - dot(p, p) + REACH * REACH;
         if (dot(p, p) > REACH * REACH) p += d * (-b - sqrt(max(in2, 0.0)));
-        vec3 h = cross(p, d), light = vec3(0.0);
+        vec3 from = p, aim = d, h = cross(p, d), light = vec3(0.0);
         float h2 = dot(h, h), turn = -dot(h, axis), solid = 0.0;
         for (int i = 0; i < 120; i++) {
           float r = length(p);
@@ -54,11 +80,27 @@ function lens(hole, isBlack) {
           p = q;
         }
         gl_FragColor = vec4(light, solid);
+        if (bends < 0.5) return;
+        // Far things are taken to be 150 units past the hole. Towards the rim of this ball the bending fades out.
+        float bent = smoothstep(REACH, REACH * 0.6, sqrt(h2));
+        vec3 to = mix(from + aim * (max(-dot(from, aim), 0.0) + 15.0), p + normalize(d) * 15.0, bent);
+        vec4 at = projectionMatrix * viewMatrix * vec4(hole + to * RS, 1.0);
+        vec2 uv = at.xy / at.w * 0.5 + 0.5, rim = min(uv, 1.0 - uv);
+        float seen = at.w > 0.0 ? smoothstep(-0.02, 0.0, min(rim.x, rim.y)) : 0.0;
+        vec3 sky = mix(vec3(0.002, 0.002, 0.007), texture2D(behind, clamp(uv, 0.0, 1.0)).rgb, seen);
+        gl_FragColor = vec4(light + (1.0 - solid) * sky, 1.0);
       }`,
     side: THREE.BackSide, transparent: true, depthWrite: false, premultipliedAlpha: true,
   }));
   mesh.position.copy(hole);
   mesh.renderOrder = 1;
+  mesh.onBeforeRender = renderer => {
+    // Not in the reflections on the chrome planet, which are drawn at another size.
+    const main = renderer.getRenderTarget()?.width === WIDTH;
+    if (main) renderer.copyFramebufferToTexture(behind);
+    mesh.material.uniforms.bends.value = main ? 1 : 0;
+    mesh.material.uniformsNeedUpdate = true;
+  };
   return mesh;
 }
 
@@ -79,7 +121,22 @@ function chaos(out) {
     new THREE.Points(jet, new THREE.PointsMaterial({ ...look, size: 2, sizeAttenuation: false })));
   const orange = new THREE.Color(out ? 0x3060ff : 0xff5008), white = new THREE.Color(out ? 0xffffff : 0xfff0d0), blue = new THREE.Color(0x60a0ff), c = new THREE.Color();
 
-  const update = clock => {
+  const sight = new THREE.Vector3(), eye = new THREE.Vector3(), from = new THREE.Vector3(), seen = new THREE.Vector3();
+  const update = (clock, camera) => {
+    // Each streak is seen where the hole's gravity bends its light to.
+    group.updateWorldMatrix(true, false);
+    eye.copy(camera);
+    const deep = sight.subVectors(group.position, eye).length();
+    sight.divideScalar(deep);
+    const bend = (geo, i) => {
+      const at = geo.attributes.position;
+      const gain = lensed(from.fromBufferAttribute(at, i).applyMatrix4(group.matrixWorld), eye, sight, deep, 1, seen);
+      // What plunges in front of the shadow is too redshifted to see.
+      const along = ray.subVectors(seen, eye).dot(sight), wide = ray.addScaledVector(sight, -along).length();
+      group.worldToLocal(seen);
+      at.setXYZ(i, seen.x, seen.y, seen.z);
+      return wide * deep < SHADOW * along ? 0 : Math.min(1.5, gain);
+    };
     const t = out ? -clock * 1.6 : clock;
     const at = fall.attributes.position, hue = fall.attributes.color;
     for (let i = 0; i < N; i++) {
@@ -89,7 +146,7 @@ function chaos(out) {
         const r = BASE * (1 + 6 * (1 - u * u)), a = rand(i, 3) * 6.283 + u * u * u * 16;
         const lift = (rand(i, 4) - 0.5) * 5 * (1 - u) ** 2 + Math.sin(a * 3 + i) * 0.25 * (1 - u);
         at.setXYZ(i * 2 + end, Math.cos(a) * r, Math.sin(a) * r, lift);
-        c.lerpColors(orange, white, u * u).multiplyScalar(Math.min(1, u * 4) * (end ? 0.25 : 1));
+        c.lerpColors(orange, white, u * u).multiplyScalar(0.7 * bend(fall, i * 2 + end) * Math.min(1, u * 4) * (end ? 0.25 : 1));
         hue.setXYZ(i * 2 + end, c.r, c.g, c.b);
       });
     }
@@ -97,7 +154,7 @@ function chaos(out) {
       const age = (clock * (0.8 + rand(i, 5)) + rand(i, 6)) % 1, side = i % 2 ? 1 : -1;
       const spread = 0.15 + age * 1.3, a = rand(i, 7) * 6.283 + clock * 6 * side;
       jet.attributes.position.setXYZ(i, Math.cos(a) * spread * rand(i, 8), Math.sin(a) * spread * rand(i, 8), side * (BASE + age * 11));
-      c.lerpColors(white, blue, age).multiplyScalar(1 - age);
+      c.lerpColors(white, blue, age).multiplyScalar(bend(jet, i) * (1 - age));
       jet.attributes.color.setXYZ(i, c.r, c.g, c.b);
     }
     for (const g of [fall, jet]) g.attributes.position.needsUpdate = g.attributes.color.needsUpdate = true;
@@ -111,7 +168,7 @@ function shockwaves() {
   const waves = [0, 1, 2].map(() => new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xa0d0ff, transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending })));
   group.add(...waves);
   const spikes = Array.from({ length: 40 }, () => {
-    const m = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1, 4).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    const m = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1, 4).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true }));
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3().randomDirection());
     group.add(m);
     return m;
@@ -146,6 +203,7 @@ export function createHoles(scene) {
   for (const [{ group }, pos] of effects) {
     group.position.copy(pos);
     group.scale.setScalar(big);
+    group.traverse(m => { m.renderOrder = 2; }); // over the lens
     scene.add(group);
   }
   for (const [{ group }] of effects.slice(0, 2)) group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), HOLES.axis);
@@ -259,9 +317,9 @@ export function createHoles(scene) {
   let left = -Infinity; // last moment spent inside the tunnel
   return {
     tunnel,
-    update(t, player) {
+    update(t, player, eye) {
       time.value = t;
-      for (const [effect] of effects) effect.update(t);
+      for (const [effect] of effects) effect.update(t, eye);
       const inside = player.warp > 0;
       if (inside) left = t;
       tunnel.visible = t - left < FLASH;

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { Vector3, Object3D } from 'three';
 import { GREEN, CHROME, MARBLE, SEA, VOLCANO, DONUT, NEON, BINARY, ASTEROID, COMETS, CANNONS, muzzle, PLANETS, ROUTES, TUNE, createPlayer, step, tick, createClock, cometAt, cometPos, altitude, center, movePlanets, upOf, createVolcano, BOOM, STEAM, SPOUT, HOLES, holePull, escape, clockRate , buzz, NOVA, sunAt, KILO, spread, chirp, TDE, startTde } from '../src/game/world.js';
 import { createSea } from '../src/game/water.js';
-import { fallAt } from '../src/render/holes.js';
+import { fallAt, lensed } from '../src/render/holes.js';
 import { reachAt } from '../src/render/nova.js';
+import { ROCHE, createStream } from '../src/render/tde.js';
 import { cubePose, shadowShows } from '../src/game/pose.js';
 
 const DT = 1 / 120;
@@ -671,3 +672,32 @@ console.log('OK: smooth gravity');
   movePlanets(0, createPlayer());
 }
 console.log('OK: tidal disruption');
+
+{
+  const s = createPlayer();
+  s.tde = TDE.approach - 1e-6;
+  movePlanets(0, s);
+  const stream = createStream(600), { grains } = stream;
+  stream.start(CHROME.pos);
+  let peak = 0, when = 0;
+  for (let t = 0; t < TDE.rest; t += 1 / 60) {
+    stream.step(1 / 60);
+    if (stream.split < 0) assert.ok(stream.heart.pos.distanceTo(HOLES.black) > ROCHE, 'breaks before its limit');
+    if (stream.power > peak) [peak, when] = [stream.power, stream.split];
+  }
+  assert.ok(stream.split > 0, 'never reaches the Roche limit');
+  const share = test => grains.filter(test).length / grains.length, far = g => g.pos.distanceTo(HOLES.black);
+  assert.ok(Math.abs(share(g => g.bound) - 0.6) < 0.2, `bound: ${share(g => g.bound)}`);
+  assert.ok(share(g => !g.eaten && far(g) > 150) > 0.15, 'nothing escapes');
+  assert.ok(share(g => !g.eaten && far(g) < 70) > 0.4, 'no disk');
+  assert.ok(when > 2 && when < 8 && stream.power < peak / 5, `flare peaks at ${when} s and does not fade`);
+
+  // Right behind the hole both images sit on the Einstein ring; far to the side, the light hardly bends.
+  const eye = new Vector3(0, 0, 0), ahead = new Vector3(0, 0, -1), out = new Vector3();
+  const angle = side => { lensed(new Vector3(0.001, 0, -400), eye, ahead, 200, side, out); return Math.abs(out.x / out.z); };
+  assert.ok(Math.abs(angle(1) - Math.sqrt(2 * HOLES.rs * 200 / (200 * 400))) < 1e-3 && Math.abs(angle(1) - angle(-1)) < 1e-3, 'no Einstein ring');
+  const gain = lensed(new Vector3(900, 0, -400), eye, ahead, 200, 1, out);
+  assert.ok(Math.abs(gain - 1) < 0.01 && Math.abs(out.x - 900) < 20, 'bends too much far away');
+  movePlanets(0, createPlayer());
+}
+console.log('OK: stream and lens');

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CANNONS, COMETS, PLANETS, GREEN, CHROME, MARBLE, SEA, VOLCANO, ROUTES, TUNE, muzzle, center, cometPos, upOf, wheelTurn, NEON, CLASH, BINARY } from '../game/world.js';
+import { CANNONS, COMETS, PLANETS, GREEN, CHROME, MARBLE, SEA, VOLCANO, ROUTES, TUNE, HOLES, muzzle, center, cometPos, upOf, wheelTurn, NEON, CLASH, BINARY } from '../game/world.js';
 import { water, marble, fire, tick } from './effects.js';
 import { glowShell, ground, plasma } from './surfaces.js';
 import { createHoles, flare as feast } from './holes.js';
@@ -529,7 +529,7 @@ export function createScene(volcano, render) {
     });
     novas(t, s, cannons);
     meshes.forEach((m, i) => { m.visible = !s.wrecked.has(PLANETS[i]); });
-    tde(s, eye);
+    tde(s, eye, t);
     sealine.visible = !s.wrecked.has(SEA) && !s.wrecked.has(VOLCANO);
     if (NEON.some(p => s.wrecked.has(p))) for (const m of [gas, flash, ...waves.map(w => w.mesh)]) m.visible = false;
     else gas.visible = true;
@@ -637,6 +637,9 @@ export function createScene(volcano, render) {
     player.quaternion.copy(held.slerp(player.quaternion, pull > 0 ? 1 : tilt * tilt));
     beam.visible = s.light && !!s.drift;
     player.visible = !beam.visible;
+    // Near a hole the cube goes over its lens, which would otherwise show it as something behind.
+    const over = [HOLES.black, HOLES.white].some(hole => s.pos.distanceTo(hole) < 80);
+    player.traverse(m => { m.renderOrder = over ? 1.5 : 0; m.material.transparent = over; });
     if (beam.visible) {
       shine(time);
       beam.position.copy(s.pos);
@@ -648,7 +651,7 @@ export function createScene(volcano, render) {
     shadow.visible = shadowShows(s);
     moveComet(time, cometTime, s, camera.position);
     const padded = bridges(time, elapsed, s);
-    holes.update(time, s);
+    holes.update(time, s, camera.position);
     dust.update(elapsed, camera);
     tide.update(time, elapsed);
     ambient.update(time, camera.position, s.wrecked);
