@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { BINARY, HOLES, NEON, PLANETS, cometPos } from '../game/world.js';
+import { BINARY, CANNONS, HOLES, NEON, PLANETS, cometPos, sunAt } from '../game/world.js';
 
 const SHOT = 14, BLEND = { auto: 9, manual: 2.5 }, FOV = 50;
 const DRIFT = 0.07, ARC = 0.25, FLOAT = 0.025;
@@ -14,6 +14,7 @@ export function createCinema(player) {
     { name: 'cube', dist: 11, at: out => out.copy(player.pos) },
     ...PLANETS.filter(p => !NEON.includes(p)).map(p => fixed(p.name, p.pos, p.ring ? 42 : p.r * 4.5)),
     fixed('neon', BINARY.center, 65),
+    { name: 'supernova', dist: 120, at: out => sunAt(CANNONS[0], out) },
     ...[0, 1].map(line => ({ name: `comet ${line + 1}`, dist: 22, at: (out, t) => cometPos(player, t, 0, out, line) })),
     fixed('black hole', HOLES.black, 130),
     fixed('white hole', HOLES.white, 90),
@@ -38,6 +39,15 @@ export function createCinema(player) {
   return {
     get active() { return mode !== 'off'; },
     get shot() { return shots[index].name; },
+    // Goes straight to a shot by name, in manual mode.
+    show(name) {
+      if (mode === 'off') {
+        layers = [];
+        entering = true;
+      }
+      mode = 'manual';
+      go(shots.findIndex(shot => shot.name === name));
+    },
     set mode(value) {
       if (mode === 'off') {
         layers = [];

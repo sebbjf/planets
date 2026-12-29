@@ -687,10 +687,16 @@ export function createVolcano() {
   const slots = Array.from({ length: BOOM.slots }, () => ({ id: null, time: -Infinity, spot: null, power: 1, fired: false, aim: null, sunk: false }));
   const spout = { time: -1, dir: v(0, 1, 0), landed: -1 };
   const { planet } = BOOM;
+  let skip = 0;
 
   return {
     slots,
     spout,
+    // Debug: jumps the first slot ahead to the warning of its next rock.
+    erupt() {
+      const { id, time } = slots[0];
+      skip += BOOM.every - (time + BOOM.warn + chance(id) * BOOM.jitter) + chance(id + BOOM.slots) * BOOM.jitter + 0.01;
+    },
     update(t, s) {
       let born = null;
       spout.dir.subVectors(VOLCANO.pos, SEA.pos).normalize();
@@ -701,7 +707,7 @@ export function createVolcano() {
         geyser(s, VOLCANO, spout.dir.clone().negate(), SPOUT.reach);
       }
       slots.forEach((slot, i) => {
-        const clock = t / BOOM.every + i / BOOM.slots, cycle = Math.floor(clock), id = cycle * BOOM.slots + i;
+        const clock = (t + skip) / BOOM.every + i / BOOM.slots, cycle = Math.floor(clock), id = cycle * BOOM.slots + i;
         slot.time = (clock - cycle) * BOOM.every - BOOM.warn - chance(id) * BOOM.jitter;
         if (slot.id !== id) Object.assign(slot, { id, spot: null, power: 0.6 + 0.8 * chance(id + 0.25), fired: slot.time >= 0, aim: null, sunk: true });
         if (!slot.spot && slot.time >= -BOOM.warn) {

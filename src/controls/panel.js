@@ -1,4 +1,4 @@
-import { PLANETS, HOLES, TUNE, altitude, createPlayer, modeOf } from '../game/world.js';
+import { PLANETS, HOLES, KILO, NOVA, TUNE, altitude, createPlayer, modeOf } from '../game/world.js';
 import { createCinema } from '../render/cinema.js';
 
 const SLIDERS = [
@@ -9,6 +9,24 @@ const SLIDERS = [
 ];
 const CINEMA = [['off', 'Off'], ['auto', 'Automatic tour'], ['manual', 'Manual']];
 const TIMES = [[0, 'Paused'], [0.25, 'Slow (x0.25)'], [1, 'Normal'], [4, 'Fast (x4)']];
+// Each event and the cinema shot that watches it.
+const EVENTS = {
+  supernova: ['supernova', player => { if (player.novas[0] >= NOVA.rebirth) player.novas[0] = 0; }],
+  kilonova: ['neon', player => { if (player.merger.age === Infinity) Object.assign(player.merger, { hops: KILO.hops, age: 0 }); }],
+  'black hole': ['black hole', player => teleport(player, 'hole')],
+  eruption: ['volcano', (player, volcano) => volcano.erupt()],
+};
+const HELP = [
+  ['Move', 'WASD / arrows, or the left half of the screen'],
+  ['Jump', 'Space or the Jump button. Drag to look around'],
+  ['Comet', 'Stand on a ring and jump as it passes'],
+  ['Drift', 'Hold jump with a neighbour planet above you'],
+  ['Cannon', 'Jump inside a small golden sun'],
+  ['Supernova', 'Steer a comet into that sun'],
+  ['Kilonova', 'Hop four times between the two neon balls'],
+  ['Black hole', 'Ride a comet into it'],
+  ['Steam', 'Stand where the spout or a volcano rock lands'],
+];
 
 function teleport(player, target) {
   if (target !== 'hole') {
@@ -26,6 +44,7 @@ export function createPanel(player, debug) {
   panel.innerHTML = `<summary aria-label="Debug (P)" title="Debug (P)">•••</summary><div>
     <pre></pre>
     <label>Go to<select id="go">${option('', 'Choose…', true)}${PLANETS.map((p, i) => option(i, p.name)).join('')}${option('hole', 'black hole')}</select></label>
+    <label>Event<select id="event">${option('', 'Choose…', true)}${Object.keys(EVENTS).map(name => option(name, name))}</select></label>
     <label>Time<select id="time">${TIMES.map(([v, text]) => option(v, text, v === 1)).join('')}</select></label>
     <label>Cinema<select id="cinema">${CINEMA.map(([v, text]) => option(v, text, v === 'off')).join('')}</select></label>
     <small>A/D or Space: next shot. Manual: drag to orbit, W/S zoom. H hides this panel.</small>
@@ -33,13 +52,23 @@ export function createPanel(player, debug) {
     ${SLIDERS.map(([key, name, min, max, step]) =>
       `<label><span>${name}</span><b>${TUNE[key]}</b><input type="range" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${TUNE[key]}"></label>`).join('')}
   </div>`;
+  const help = document.createElement('details');
+  help.id = 'help';
+  help.innerHTML = `<summary aria-label="Help (?)" title="Help (?)">?</summary><div>
+    ${HELP.map(([name, how]) => `<p><b>${name}</b><br>${how}</p>`).join('')}
+  </div>`;
   const style = document.createElement('style');
   style.textContent = `
-    #debug { position:fixed; top:8px; left:8px; z-index:2; font-size:11px; color:#fffc; touch-action:auto }
-    #debug summary { list-style:none; width:max-content; padding:2px 8px; border-radius:6px; cursor:pointer; opacity:.35 }
-    #debug summary::-webkit-details-marker { display:none }
-    #debug summary:hover, #debug summary:focus-visible, #debug[open] summary { opacity:1 }
-    #debug div { display:flex; flex-direction:column; gap:6px; width:190px; margin-top:4px; padding:10px; border-radius:8px; background:#14141ccc; box-sizing:border-box; max-height:calc(100dvh - 44px); overflow-y:auto }
+    :is(#debug, #help) { position:fixed; top:8px; left:8px; z-index:2; font-size:11px; color:#fffc; touch-action:auto }
+    :is(#debug, #help) summary { list-style:none; width:max-content; padding:2px 8px; border-radius:6px; cursor:pointer; opacity:.35 }
+    :is(#debug, #help) summary::-webkit-details-marker { display:none }
+    :is(#debug, #help) summary:hover, :is(#debug, #help) summary:focus-visible, #debug[open] summary, #help[open] summary { opacity:1 }
+    :is(#debug, #help) div { display:flex; flex-direction:column; gap:6px; width:190px; margin-top:4px; padding:10px; border-radius:8px; background:#14141ccc; box-sizing:border-box; max-height:calc(100dvh - 44px); overflow-y:auto }
+    #help { left:auto; right:8px }
+    #help summary { margin-left:auto }
+    #help div { width:230px }
+    #help p { margin:0; opacity:.8 }
+    #help b { opacity:1; color:#fff }
     #debug pre { margin:0; font:inherit; opacity:.7 }
     #debug label { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:4px }
     #debug label.check { flex-wrap:nowrap; justify-content:flex-start; cursor:pointer }
@@ -47,12 +76,16 @@ export function createPanel(player, debug) {
     #debug input[type=range] { width:100%; margin:0; accent-color:#bbb }
     #debug select { width:130px; font:inherit; color:inherit; background:#14141c; border:1px solid #fff3; border-radius:6px }`;
   document.head.append(style);
-  document.body.append(panel);
+  document.body.append(panel, help);
 
   debug.cinema = createCinema(player);
-  addEventListener('keydown', e => { if (e.code === 'KeyH' && !e.repeat && !e.ctrlKey && !e.metaKey) panel.hidden = !panel.hidden; });
+  addEventListener('keydown', e => { if (e.code === 'KeyH' && !e.repeat && !e.ctrlKey && !e.metaKey) panel.hidden = help.hidden = !panel.hidden; });
+  addEventListener('keydown', e => { if (e.key === '?' && !e.repeat) help.open = !help.open; });
   addEventListener('keydown', e => { if (e.code === 'KeyP' && !e.repeat && !e.ctrlKey && !e.metaKey) panel.open = !panel.open; });
-  panel.addEventListener('pointerdown', e => e.stopPropagation());
+  for (const menu of [panel, help]) {
+    menu.addEventListener('pointerdown', e => e.stopPropagation());
+    menu.querySelector('summary').addEventListener('click', e => e.currentTarget.blur());
+  }
   panel.addEventListener('input', ({ target }) => {
     if (target.type !== 'range') return;
     TUNE[target.dataset.key] = Number(target.value);
@@ -62,13 +95,19 @@ export function createPanel(player, debug) {
     if (target.id === 'cinema') debug.cinema.mode = target.value;
     if (target.id === 'fly') TUNE.fly = target.checked;
     if (target.id === 'time') debug.timeScale = Number(target.value);
+    if (target.id === 'event') {
+      const [shot, start] = EVENTS[target.value];
+      start(player, debug.volcano);
+      debug.cinema.show(shot);
+      panel.querySelector('#cinema').value = 'manual';
+      target.value = '';
+    }
     if (target.id === 'go') {
       teleport(player, target.value);
       target.value = '';
     }
     target.blur();
   });
-  panel.querySelector('summary').addEventListener('click', e => e.currentTarget.blur());
 
   let frames = 0, since = performance.now();
   const readout = panel.querySelector('pre');

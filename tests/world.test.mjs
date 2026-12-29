@@ -592,3 +592,16 @@ console.log('OK: ejecta and fall');
   movePlanets(0, createPlayer());
 }
 console.log('OK: kilonova');
+
+{
+  const volcano = createVolcano(), s = createPlayer(GREEN);
+  volcano.update(0, s);
+  for (let t = 0; t < 200; t += 7.3) {
+    volcano.update(t, s);
+    volcano.erupt();
+    let born = null, u = t;
+    while (!born && u < t + BOOM.warn + 0.5) born = volcano.update(u += DT, s);
+    assert.ok(born, `no rock after erupting at ${t}`);
+  }
+}
+console.log('OK: forced eruption');

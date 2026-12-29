@@ -16,7 +16,7 @@ const rig = createRig(camera, player);
 const fear = createFear(camera, rig);
 
 const DT = 1 / 120;
-const debug = { timeScale: 1 };
+const debug = { timeScale: 1, volcano };
 const clock = createClock();
 let pending = 0, last = performance.now();
 let facing = rig.fwd.clone(), facingUp = upOf(player);
