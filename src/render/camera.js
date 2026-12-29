@@ -71,7 +71,7 @@ export function createRig(camera, player) {
 
       // Step back to take in a supernova or a kilonova.
       const merged = player.merger.age - KILO.spiral, close = player.pos.distanceTo(BINARY.center) < 150;
-      const vast = Math.max(0, close ? Math.min(1, (merged + 3) / 2, (8 - merged) / 3) : 0,
+      const vast = Math.max(0, close ? Math.min(1, (merged + 3) / 2, (18 - merged) / 4) : 0,
         ...player.novas.map(age => Math.min(1, age / NOVA.collapse, (10 - age) / 3)));
       wide += (vast - wide) * (1 - Math.exp(-2 * dt));
       const full = TUNE.dist * (1 + 2.5 * wide);

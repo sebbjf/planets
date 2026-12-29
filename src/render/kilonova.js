@@ -1,7 +1,39 @@
 import * as THREE from 'three';
-import { BINARY, KILO, NEON, chirp, orbitAxis } from '../game/world.js';
+import { BINARY, KILO, chirp, orbitAxis } from '../game/world.js';
 import { beam, glare, shockRing, sparks } from './bursts.js';
 import { gasCloud } from './nova.js';
+import { NOISE } from './effects.js';
+import { glowShell } from './surfaces.js';
+
+// The explosion is played this many times slower than it was first drawn.
+const SLOW = 2.5;
+
+// What two neutron stars leave: one star no wider than either (the radius barely depends on the mass), white-blue at
+// billions of degrees, its flattened poles hotter than its bulging equator, inside a disc of the matter still falling in.
+const SEEN = `varying vec3 n, at, on; void main() { on = position; vec4 v = modelViewMatrix * vec4(position, 1.0); n = normalMatrix * normal; at = v.xyz; gl_Position = projectionMatrix * v; }`;
+const STAR = `uniform float since; varying vec3 n, at, on; ${NOISE}
+  void main() {
+    vec3 u = normalize(on);
+    float pole = u.y * u.y, face = abs(dot(normalize(n), normalize(at)));
+    float grain = 0.6 * noise(u * vec3(5.0, 14.0, 5.0) + since * 0.3) + 0.4 * noise(u * 11.0 - since * 0.8);
+    vec3 c = mix(vec3(0.3, 0.45, 1.0), vec3(0.95, 0.97, 1.0), clamp(0.2 + 0.7 * pole + 0.8 * (grain - 0.4), 0.0, 1.0));
+    gl_FragColor = vec4(c * (0.45 + 0.65 * face) * (1.0 + 0.8 * exp(-since / 6.0)), 1.0);
+  }`;
+const DISC = `uniform float since, power; varying vec3 on; ${NOISE}
+  // Inner gas orbits faster (Kepler). Two copies take turns starting over, so the streaks never wind up into noise.
+  float swirl(float r, float age) {
+    float a = atan(on.z, on.x) + 30.0 * pow(r, -1.5) * age;
+    return noise(vec3(cos(a) * 4.0, sin(a) * 4.0, r * 1.3));
+  }
+  void main() {
+    float r = length(on), one = fract(since / 4.0), two = fract(since / 4.0 + 0.5);
+    float gas = mix(swirl(r, two * 4.0), swirl(r, one * 4.0), 1.0 - abs(2.0 * one - 1.0));
+    float heat = pow(4.6 / r, 2.5);
+    vec3 c = mix(vec3(0.8, 0.12, 0.03), vec3(1.0, 0.55, 0.15), smoothstep(0.08, 0.4, heat));
+    c = mix(c, vec3(0.75, 0.85, 1.0), smoothstep(0.45, 1.0, heat));
+    float edge = smoothstep(4.4, 5.2, r) * smoothstep(14.0, 8.0, r);
+    gl_FragColor = vec4(c * power * edge * (0.25 + 1.5 * gas * gas), 1.0);
+  }`;
 
 // Two neutron stars merging: thin jets along the axis of the orbit and a cloud of new heavy elements. Over the poles
 // the light gas glows blue; round the equator the heaviest atoms block that light and it comes out red, then gold.
@@ -58,7 +90,18 @@ export function createKilonova(scene, balls) {
       }`,
   }));
   arms.position.copy(BINARY.center);
-  scene.add(group, light, arms);
+  const since$ = { value: 0 }, power = { value: 0 };
+  const core = new THREE.Mesh(new THREE.SphereGeometry(4, 64, 48),
+    new THREE.ShaderMaterial({ uniforms: { since: since$ }, vertexShader: SEEN, fragmentShader: STAR }));
+  core.add(glowShell(6, 0x80a8ff, 0.7));
+  const disc = new THREE.Mesh(new THREE.RingGeometry(4.4, 14, 96, 8).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    uniforms: { since: since$, power }, vertexShader: SEEN, fragmentShader: DISC,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  }));
+  const remnant = new THREE.Group();
+  remnant.position.copy(BINARY.center);
+  remnant.add(core, disc);
+  scene.add(group, light, arms, remnant);
 
   return (t, s) => {
     const m = s.merger;
@@ -72,38 +115,47 @@ export function createKilonova(scene, balls) {
       power.value = 0.4 * (since < 0 ? Math.min(1, 1.6 * wave.strain) : 1);
       gone.value = since < 0 ? -20 : since * KILO.wave;
     }
-    // As one ball it is the two meshes at the same spot. It rings like a bell, longer one way and thinner the other.
-    const ring = merged ? 0.3 * Math.exp(-since / 5) * Math.sin(since * 14) + 0.03 * Math.sin(since * 5) : 0;
-    balls.forEach((ball, i) => {
-      const size = NEON[i].r / 4;
-      ball.scale.set(size * (1 + ring), size / (1 + ring), size);
-      if (merged) ball.rotation.set(0.4 * i, t * (i ? -1.2 : 1.5), 0);
-    });
-    group.visible = since >= 0 && since < 22;
-    light.intensity = since >= 0 && since < 22 ? 400 * Math.exp(-since * 2) + 90 * Math.exp(-since / 4) : 0;
+    // The merged star takes the place of both balls.
+    for (const ball of balls) {
+      ball.material.visible = !merged;
+      for (const glow of ball.children) glow.visible = !merged;
+    }
+    remnant.visible = merged;
+    if (merged) {
+      remnant.quaternion.setFromUnitVectors(UP, m.axis);
+      // It is born spinning as a bar and ringing, and settles into a flattened ball as gravitational waves calm it.
+      const bar = 1 + 0.3 * Math.exp(-since / 8), ring = 1 + 0.2 * Math.exp(-since / 4) * Math.sin(since * 14);
+      core.scale.set(1.08 * bar * ring, 0.85 / ring, 1.08 / bar * ring);
+      core.rotation.y = since * 9;
+      since$.value = since;
+      power.value = Math.min(1, since) * Math.exp(-since / 90); // the disc drains into the star
+    }
+    const age = since / SLOW;
+    group.visible = since >= 0 && age < 22;
+    light.intensity = since >= 0 ? 400 * Math.exp(-since * 2) + 90 * Math.exp(-age / 4) + (merged ? 25 : 0) : 0;
+    light.color.lerpColors(blue, red, merged ? Math.max(0, Math.min(1, age / 5) - since / 60) : 0);
     if (!group.visible) return;
     group.quaternion.setFromUnitVectors(UP, m.axis);
-    light.color.lerpColors(blue, red, Math.min(1, since / 5));
-    const reach = 5 + 105 * (1 - Math.exp(-since / 3)), { uniforms } = cloud.material;
+    const reach = 5 + 105 * (1 - Math.exp(-age / 3)), { uniforms } = cloud.material;
     cloud.scale.set(reach, reach * 0.85, reach);
-    uniforms.since.value = since;
+    uniforms.since.value = age;
     uniforms.reach.value = reach;
-    uniforms.fade.value = 1 - THREE.MathUtils.smoothstep(since, 11, 22);
+    uniforms.fade.value = 1 - THREE.MathUtils.smoothstep(age, 11, 22);
     const flying = gold.material.uniforms;
-    flying.since.value = since;
+    flying.since.value = age;
     flying.reach.value = reach * 1.12;
-    flying.fade.value = 1 - THREE.MathUtils.smoothstep(since, 13, 22);
-    star.material.uniforms.size.value = 26 + 60 * Math.exp(-since * 1.2);
-    star.material.uniforms.power.value = 2.2 * Math.exp(-since * 0.55);
-    front.scale.setScalar(6 + 150 * (1 - Math.exp(-since / 2)));
-    front.material.uniforms.since.value = since;
-    front.material.uniforms.fade.value = Math.exp(-since * 0.55);
+    flying.fade.value = 1 - THREE.MathUtils.smoothstep(age, 13, 22);
+    star.material.uniforms.size.value = 26 + 60 * Math.exp(-age * 1.2);
+    star.material.uniforms.power.value = 2.2 * Math.exp(-age * 0.55);
+    front.scale.setScalar(6 + 150 * (1 - Math.exp(-age / 2)));
+    front.material.uniforms.since.value = age;
+    front.material.uniforms.fade.value = Math.exp(-age * 0.55);
     jets.forEach((jet, i) => {
-      jet.visible = since < 6;
-      jet.scale.setScalar(Math.min(190, 10 + 260 * since));
+      jet.visible = age < 6;
+      jet.scale.setScalar(Math.min(190, 10 + 260 * age));
       jet.scale.y *= i ? -1 : 1;
-      jet.material.uniforms.time.value = since;
-      jet.material.uniforms.power.value = 1.7 * Math.exp(-0.5 * since);
+      jet.material.uniforms.time.value = age;
+      jet.material.uniforms.power.value = 1.7 * Math.exp(-0.5 * age);
     });
   };
 }

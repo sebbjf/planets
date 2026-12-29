@@ -103,7 +103,7 @@ export const orbitAxis = v(0, 1, 0);
 
 // Every hop from one neon to the other robs their orbit of energy. After KILO.hops of them they can no longer hold:
 // they spiral in, merge in a kilonova, stay as one ball for a while and split again.
-export const KILO = { hops: 4, step: 1.5, spiral: 8, plunge: 3, fling: 9.5, push: 45, rest: 40, split: 4, wave: 100 };
+export const KILO = { hops: 4, step: 1.5, spiral: 8, plunge: 3, fling: 9.5, push: 45, rest: 120, split: 4, wave: 100 };
 export const createMerger = () => ({ hops: 0, age: Infinity, turn: 0, last: null, axis: v(0, 1, 0) });
 const splitting = m => m.age === Infinity ? 1 : Math.min(1, Math.max(0, (m.age - KILO.spiral - KILO.rest) / KILO.split));
 // Gravitational waves drain an orbit so that its size falls as (time left)^1/4 (Peters 1964).
@@ -124,11 +124,9 @@ export function chirp({ merger: m }, t) {
   return { strain: KILO.plunge / a * Math.min(1, m.age), rate: 2 * spinRate(a), phase: 2 * (m.turn + t * spinRate(BINARY.a)) };
 }
 
-const LONE = PINK.r, MERGED = LONE * Math.cbrt(2);
 function binary(t, merger = createMerger()) {
   const { center: hub, period, jolt, tumble: [roll, yaw] } = BINARY, turn = Math.PI * 2;
   const a = spread(merger), e = BINARY.e * (a / BINARY.a) ** (19 / 12); // the same waves also round the orbit
-  PINK.r = BLUE.r = merger.age === Infinity || merger.age < KILO.spiral ? LONE : MERGED + (LONE - MERGED) * splitting(merger);
   const mean = (t / period % 1) * turn + jolt * Math.sin(t * 1.3) + merger.turn;
   let E = mean;
   for (let i = 0; i < 5; i++) E -= (E - e * Math.sin(E) - mean) / (1 - e * Math.cos(E));

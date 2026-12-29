@@ -580,7 +580,7 @@ console.log('OK: ejecta and fall');
   assert.ok(!s.grounded && s.pos.distanceTo(BINARY.center) > 15, `still ${s.pos.distanceTo(BINARY.center)} from the merger`);
   go(s, start + KILO.spiral + 1);
   assert.ok(altitude(s.pos, pink) > 15, `too close to the merger: ${altitude(s.pos, pink)}`);
-  assert.ok(seen.has('merger') && pink.pos.distanceTo(blue.pos) < 1e-6 && pink.r > 5, 'they do not merge');
+  assert.ok(seen.has('merger') && pink.pos.distanceTo(blue.pos) < 1e-6 && pink.r === 4, 'they do not merge');
 
   const far = createPlayer(GREEN);
   far.merger = { ...s.merger, axis: s.merger.axis.clone() };
