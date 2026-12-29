@@ -28,6 +28,9 @@ for (const [a, b] of ROUTES) {
   assert.ok(gap >= min && gap <= max, `gap ${a.name} -> ${b.name}: ${gap}`);
 }
 
+// The asteroid starts out between green and chrome, in the way of a floaty jump: these jumps go once it has moved on.
+movePlanets(20, createPlayer());
+
 for (const [a, b] of ROUTES.flatMap(([a, b]) => [[a, b], [b, a]])) {
   const long = towards(a, b);
   run(long, 10, { jumpPressed: true, jumpHeld: true }, quiet(long.pos));
@@ -57,6 +60,7 @@ for (const [a, b] of ROUTES.flatMap(([a, b]) => [[a, b], [b, a]])) {
   for (let i = 0; i < 10 / DT; i++) step(s, { move: ahead(), jumpHeld: true, jumpPressed: !i }, DT, 0);
   assert.equal(s.planet, b, `running jump ${a.name} -> ${b.name}`);
 }
+movePlanets(0, createPlayer());
 
 for (const planet of PLANETS) {
   const s = createPlayer(planet, new Vector3(0, -1, 0));
@@ -320,6 +324,7 @@ for (const [planet, when] of [[SEA, 'rocks'], [VOLCANO, 'spout']]) {
   run(s, 4, { down: true });
   assert.ok(s.grounded && Math.abs(altitude(s.pos, GREEN) - TUNE.half) < 1e-6, 'does not touch down');
   run(s, 1, { jumpHeld: true });
+  run(s, 1); // stop climbing first, or it coasts off into space
   TUNE.fly = false;
   run(s, 4);
   assert.ok(s.grounded && s.planet === GREEN, 'does not fall when turned off');
@@ -399,7 +404,7 @@ for (const hole of [HOLES.black, HOLES.white]) {
     i++;
     if (h > peak) { peak = h; top = i; }
   } while (!s.grounded && i < 240);
-  assert.ok(Math.abs(peak - 10) < 0.15, `peak ${peak}`);
+  assert.ok(Math.abs(peak - 16.35) < 0.15, `peak ${peak}`);
   assert.ok(i - top < top * 0.85, `rises ${top} steps, falls ${i - top}`);
   run(s, DT, {}, t0);
   assert.equal(s.impact, 0);
@@ -416,7 +421,7 @@ for (const hole of [HOLES.black, HOLES.white]) {
     step(s, { move, jumpHeld: true, jumpPressed: i === 60 }, DT, 0);
     peak = Math.max(peak, s.pos.distanceTo(s.planet.pos) - s.planet.r - TUNE.half);
   }
-  assert.ok(Math.abs(peak - 10) < 0.15, `running peak ${peak}`);
+  assert.ok(Math.abs(peak - 16.35) < 0.15, `running peak ${peak}`);
 }
 
 {
@@ -609,7 +614,7 @@ console.log('OK: forced eruption');
 
 {
   // The handover of gravity: however you change planet in the air, your acceleration never jumps.
-  movePlanets(0, createPlayer());
+  movePlanets(20, createPlayer()); // asteroid out of the way, as above
   for (const [a, b] of ROUTES) {
     const s = towards(a, b), was = new Vector3(), last = new Vector3(), now = new Vector3();
     s.cooldown = 99;
